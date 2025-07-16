@@ -1,0 +1,110 @@
+\documentclass[12pt, a4paper]{article}
+
+%---PACKAGES---%
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath} % For math environments
+\usepackage{geometry} % For setting margins
+\usepackage{hyperref} % For clickable links (optional)
+\usepackage{times} % Use Times New Roman font
+
+%---DOCUMENT MARGINS---%
+\geometry{
+ a4paper,
+ left=2.5cm,
+ right=2.5cm,
+ top=2.5cm,
+ bottom=2.5cm,
+}
+
+%---HYPERLINK SETUP---%
+\hypersetup{
+    colorlinks=true,
+    linkcolor=black,
+    filecolor=magenta,      
+    urlcolor=blue,
+}
+
+%---TITLE SECTION---%
+\title{\textbf{Machine Learning Assignment: \\ A System for Automated Job Classification}}
+\author{[Your Name]}
+\date{July 16, 2025}
+
+%---BEGIN DOCUMENT---%
+\begin{document}
+
+\maketitle
+\hrule
+\vspace{1em}
+
+%---ABSTRACT---%
+\begin{abstract}
+\noindent In the modern digital job market, millions of job postings are generated daily. Manually categorizing these postings is inefficient, time-consuming, and prone to error. This project proposes the development of a machine learning system to automate the classification of job postings into predefined categories (e.g., IT, Marketing, Healthcare, Finance). By leveraging Natural Language Processing (NLP) techniques and classic machine learning algorithms, this system aims to provide a fast and accurate solution. This report details the methodology, from data preprocessing and feature extraction to model selection and evaluation, for building a robust job classification model.
+\end{abstract}
+
+\vspace{2em}
+
+%---INTRODUCTION---%
+\section{Introduction \& Problem Definition}
+
+The primary objective of this project is to design and implement a supervised machine learning model that can accurately classify a given job posting into a specific professional category based solely on its textual content (e.g., job description, title, responsibilities).
+
+\begin{itemize}
+    \item \textbf{Input:} A text document representing a job posting.
+    \item \textbf{Output:} A predicted category label for the posting (e.g., "IT").
+\end{itemize}
+
+Successfully implementing this system would enable job platforms to improve user experience through better search filtering, help recruiters route applications more effectively, and provide valuable insights into labor market trends.
+
+%---METHODOLOGY---%
+\section{Methodology}
+
+Our approach follows a standard pipeline for text classification tasks, which includes data preprocessing, feature extraction, model training, and evaluation.
+
+\subsection{Data Preprocessing}
+
+Raw text from job postings is unstructured and contains significant "noise" that can degrade model performance. Therefore, a rigorous preprocessing pipeline is the first critical step.
+
+\begin{enumerate}
+    \item \textbf{Lowercasing:} All text is converted to lowercase to ensure uniformity. This prevents the model from treating words like "Java" and "java" as two different tokens.
+    \item \textbf{Punctuation and Special Character Removal:} All non-alphanumeric characters are removed to reduce the complexity of the vocabulary.
+    \item \textbf{Tokenization:} The cleaned text is segmented into individual words, or "tokens."
+    \item \textbf{Stop Word Removal:} Common English words that provide little semantic value for classification (e.g., 'the', 'a', 'in', 'is') are filtered out using a standard stop word list.
+    \item \textbf{Lemmatization:} Tokens are reduced to their base or dictionary form (lemma). For instance, 'analyzing' and 'analyzed' both become 'analyze'. This step consolidates the vocabulary and helps the model recognize the core meaning of words.
+\end{enumerate}
+
+\subsection{Feature Extraction: TF-IDF Vectorization}
+
+Machine learning algorithms operate on numerical data, not raw text. We will transform the preprocessed text into numerical vectors using the \textbf{Term Frequency-Inverse Document Frequency (TF-IDF)} method.
+
+\begin{itemize}
+    \item \textbf{Term Frequency (TF):} Measures how frequently a term appears in a document.
+    \item \textbf{Inverse Document Frequency (IDF):} Measures how important a term is by down-weighting common terms and scaling up rare terms across all documents.
+\end{itemize}
+
+The TF-IDF score for a word $t$ in a document $d$ is the product of its TF and IDF. This technique creates a feature vector for each job posting, effectively converting our text corpus into a numerical matrix.
+\[ \text{TF-IDF}(t, d) = \text{TF}(t, d) \times \text{IDF}(t) \]
+
+\subsection{Model Selection}
+
+For the classification task, we will implement and compare two widely-used algorithms known for their effectiveness in text classification.
+
+\begin{enumerate}
+    \item \textbf{Multinomial Naive Bayes (MNB):} This probabilistic algorithm is based on Bayes' Theorem. It is computationally efficient and serves as an excellent baseline model. It calculates the probability of a document belonging to a class based on the frequency of the words present in it.
+    \item \textbf{Support Vector Machine (SVM):} SVM is a powerful classifier that works by finding the optimal hyperplane that separates data points into different classes. With a linear kernel, SVMs are particularly effective in high-dimensional feature spaces, such as the one generated by TF-IDF, and often achieve high accuracy.
+\end{enumerate}
+
+%---EVALUATION---%
+\section{Evaluation Plan}
+
+The performance of the trained models will be assessed using a hold-out test set (20\% of the data). The following metrics will be used:
+
+\begin{itemize}
+    \item \textbf{Accuracy:} The overall percentage of correct classifications.
+    \item \textbf{Precision:} The model's ability to not label a negative sample as positive.
+    \item \textbf{Recall (Sensitivity):} The model's ability to find all the positive samples.
+    \item \textbf{F1-Score:} The harmonic mean of precision and recall, providing a single score that balances both concerns.
+\end{itemize}
+
+A confusion matrix will also be generated to visualize the performance of the classifier on an individual class basis.
+
+\end{document}
