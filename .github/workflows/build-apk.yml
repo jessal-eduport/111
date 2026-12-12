@@ -16,6 +16,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - name: Show available LiteRT-LM versions
+        run: curl -s https://dl.google.com/android/maven2/com/google/ai/edge/litertlm/litertlm-android/maven-metadata.xml | grep -o '<version>[^<]*' | tail -8
       - name: Build APK
         run: chmod +x gradlew && ./gradlew :app:assembleRelease --stacktrace
       - name: Rename APK

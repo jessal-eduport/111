@@ -58,7 +58,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     // Google's on-device LLM runtime (successor to MediaPipe LLM Inference)
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.2")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:latest.release")
 
     // Offline picture generation (stable-diffusion.cpp / FLUX.2 Klein), Apache-2.0
     implementation("io.github.aatricks:llmedge:latest.release")
