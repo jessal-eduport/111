@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Open book with a sparkle -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#F5E6C8"
+        android:pathData="M30,40 Q42,35 53,40 L53,72 Q42,67 30,72 Z" />
+    <path android:fillColor="#EBD3A6"
+        android:pathData="M55,40 Q66,35 78,40 L78,72 Q66,67 55,72 Z" />
+    <path android:fillColor="#FFC94D"
+        android:pathData="M66,26 L68,31 L73,33 L68,35 L66,40 L64,35 L59,33 L64,31 Z" />
+</vector>

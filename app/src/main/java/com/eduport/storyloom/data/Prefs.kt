@@ -1,0 +1,52 @@
+package com.eduport.storyloom.data
+
+import android.content.Context
+
+enum class StoryLength(val label: String, val words: Int) {
+    SHORT("Short", 300), MEDIUM("Medium", 700), LONG("Long", 1200)
+}
+
+class Prefs(context: Context) {
+    private val sp = context.getSharedPreferences("storyloom", Context.MODE_PRIVATE)
+
+    /** 18+ content block. ON by default when the app is installed. */
+    var adultFilterOn: Boolean
+        get() = sp.getBoolean("adult_filter_on", true)
+        set(v) = sp.edit().putBoolean("adult_filter_on", v).apply()
+
+    var modelUrl: String
+        get() = sp.getString("model_url", DEFAULT_MODEL_URL) ?: DEFAULT_MODEL_URL
+        set(v) = sp.edit().putString("model_url", v.trim()).apply()
+
+    var downloadId: Long
+        get() = sp.getLong("download_id", -1L)
+        set(v) = sp.edit().putLong("download_id", v).apply()
+
+    var storyLength: StoryLength
+        get() = runCatching { StoryLength.valueOf(sp.getString("length", "MEDIUM")!!) }
+            .getOrDefault(StoryLength.MEDIUM)
+        set(v) = sp.edit().putString("length", v.name).apply()
+
+    var creativity: Float
+        get() = sp.getFloat("creativity", 0.9f)
+        set(v) = sp.edit().putFloat("creativity", v).apply()
+
+    /** Automatically add pictures in between the story after it is written. */
+    var autoIllustrate: Boolean
+        get() = sp.getBoolean("auto_illustrate", true)
+        set(v) = sp.edit().putBoolean("auto_illustrate", v).apply()
+
+    var picturesPerStory: Int
+        get() = sp.getInt("pictures_per_story", 2)
+        set(v) = sp.edit().putInt("pictures_per_story", v.coerceIn(1, 4)).apply()
+
+    var useGpu: Boolean
+        get() = sp.getBoolean("use_gpu", true)
+        set(v) = sp.edit().putBoolean("use_gpu", v).apply()
+
+    companion object {
+        // Gemma 4 E2B (Apache-2.0, ~2.6 GB) from the LiteRT community on Hugging Face.
+        const val DEFAULT_MODEL_URL =
+            "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm"
+    }
+}

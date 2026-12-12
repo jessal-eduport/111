@@ -1,0 +1,77 @@
+package com.eduport.storyloom
+
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.eduport.storyloom.ai.ModelDownloader
+import com.eduport.storyloom.ui.AppViewModel
+import com.eduport.storyloom.ui.ChatScreen
+import com.eduport.storyloom.ui.HomeScreen
+import com.eduport.storyloom.ui.SettingsScreen
+import com.eduport.storyloom.ui.SetupScreen
+
+class MainActivity : ComponentActivity() {
+    private val vm: AppViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { StoryLoomTheme { Root(vm) } }
+    }
+}
+
+private val Plum = Color(0xFF5B3A8E)
+private val Gold = Color(0xFFE0A93B)
+
+@Composable
+fun StoryLoomTheme(content: @Composable () -> Unit) {
+    val scheme = if (isSystemInDarkTheme())
+        darkColorScheme(primary = Color(0xFFCBB6F2), secondary = Gold, tertiary = Gold)
+    else
+        lightColorScheme(primary = Plum, secondary = Gold, tertiary = Color(0xFF9A6B12),
+            background = Color(0xFFFBF8F3), surface = Color(0xFFFBF8F3))
+    MaterialTheme(colorScheme = scheme, content = content)
+}
+
+@Composable
+private fun Root(vm: AppViewModel) {
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    var showSettings by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+
+    LaunchedEffect(ui.toast) {
+        ui.toast?.let { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show(); vm.toastShown() }
+    }
+
+    val needsSetup = ui.modelState !is ModelDownloader.State.Ready && !ui.skippedSetup
+
+    when {
+        showSettings -> {
+            BackHandler { showSettings = false }
+            SettingsScreen(ui, vm, onBack = { showSettings = false })
+        }
+        needsSetup -> SetupScreen(ui, vm)
+        ui.openStory != null -> {
+            BackHandler { vm.openStory(null) }
+            ChatScreen(ui, vm, onBack = { vm.openStory(null) }, onSettings = { showSettings = true })
+        }
+        else -> HomeScreen(ui, vm, onSettings = { showSettings = true })
+    }
+}
