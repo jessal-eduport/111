@@ -41,8 +41,8 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putInt("pictures_per_story", v.coerceIn(1, 4)).apply()
 
     var useGpu: Boolean
-        get() = sp.getBoolean("use_gpu", true)
-        set(v) = sp.edit().putBoolean("use_gpu", v).apply()
+        get() = sp.getBoolean("use_gpu2", false)
+        set(v) = sp.edit().putBoolean("use_gpu2", v).apply()
 
     companion object {
         // Gemma 4 E2B (Apache-2.0, ~2.6 GB) from the LiteRT community on Hugging Face.

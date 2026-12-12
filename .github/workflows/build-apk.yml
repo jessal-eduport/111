@@ -21,17 +21,17 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/*.apk out/StoryLoom-v1.0.0.apk
+          cp app/build/outputs/apk/release/*.apk out/StoryLoom-v1.0.1.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: StoryLoom-v1.0.0-apk
-          path: out/StoryLoom-v1.0.0.apk
+          name: StoryLoom-v1.0.1-apk
+          path: out/StoryLoom-v1.0.1.apk
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la out/
-          TAG="storyloom-v1.0.0-build${{ github.run_number }}"
-          gh release create "$TAG" out/StoryLoom-v1.0.0.apk --target "${{ github.sha }}" \
-            --title "StoryLoom v1.0.0 (build ${{ github.run_number }})" \
-            --notes "Install on the tablet: download StoryLoom-v1.0.0.apk and open it." --repo "${{ github.repository }}"
+          TAG="storyloom-v1.0.1-build${{ github.run_number }}"
+          gh release create "$TAG" out/StoryLoom-v1.0.1.apk --target "${{ github.sha }}" \
+            --title "StoryLoom v1.0.1 (build ${{ github.run_number }})" \
+            --notes "Install on the tablet: download StoryLoom-v1.0.1.apk and open it." --repo "${{ github.repository }}"

@@ -286,7 +286,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
         },
         bottomBar = {
             Column(Modifier.imePadding().navigationBarsPadding()) {
-                val status = ui.engineStatus.ifEmpty { ui.illustrating ?: "" }
+                val status = ui.engineStatus.ifEmpty { ui.illustrating ?: (if (ui.generating && ui.streamingText.isNotEmpty()) ui.genStatus else "") }
                 if (status.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -345,7 +345,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                     if (ui.streamingText.isEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp)); Text("Writing…")
+                            Spacer(Modifier.width(8.dp)); Text(ui.genStatus.ifEmpty { "Writing…" })
                         }
                     } else StoryText(ui.streamingText, emptyList())
                 }
@@ -480,7 +480,7 @@ fun SettingsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
                     ModelDownloader.State.Missing -> "Not downloaded"
                 })
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Use GPU (faster)", Modifier.weight(1f))
+                    Text("Use GPU (faster on some tablets, may hang on others)", Modifier.weight(1f))
                     Switch(checked = ui.useGpu, onCheckedChange = vm::setUseGpu)
                 }
                 OutlinedTextField(url, { url = it }, label = { Text("Model download link") }, modifier = Modifier.fillMaxWidth())
@@ -490,8 +490,14 @@ fun SettingsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
                     TextButton(onClick = vm::deleteStoryModel) { Text("Delete") }
                 }
                 if (ui.engineStatus.isNotEmpty()) Text(ui.engineStatus)
+                HorizontalDivider()
+                Text("Running on: ${ui.backend}", style = MaterialTheme.typography.bodySmall)
+                Button(onClick = vm::testAi) { Text("Test the AI") }
+                ui.testResult?.let {
+                    SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+                }
             }
-            Text("StoryLoom 1.0.0 • works offline after setup", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            Text("StoryLoom 1.0.1 • works offline after setup", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
         }
     }
 

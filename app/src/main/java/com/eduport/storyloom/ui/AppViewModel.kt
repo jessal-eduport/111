@@ -33,6 +33,9 @@ data class UiState(
     val modelState: ModelDownloader.State = ModelDownloader.State.Missing,
     val engineStatus: String = "",          // "Loading AI…" etc.
     val generating: Boolean = false,
+    val genStatus: String = "",
+    val testResult: String? = null,
+    val backend: String = "-",
     val streamingText: String = "",
     val illustrating: String? = null,        // status text while pictures are being drawn
     val illustrateProgress: Float = 0f,
@@ -147,7 +150,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refresh()
     }
 
+    private var userStopped = false
+
     fun stop() {
+        userStopped = true
+        engine.cancel()
         genJob?.cancel()
     }
 
@@ -172,11 +179,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         save(withUser)
 
         genJob = viewModelScope.launch {
-            _ui.update { it.copy(generating = true, streamingText = "") }
+            _ui.update { it.copy(generating = true, streamingText = "", genStatus = "Starting…") }
             var finalText = ""
             var blockedReason: String? = null
+            var errorText: String? = null
+            val started = System.currentTimeMillis()
+            var phase = "Starting"
+            val ticker = launch {
+                while (isActive) {
+                    val secs = (System.currentTimeMillis() - started) / 1000
+                    _ui.update { it.copy(genStatus = "$phase… ${secs}s") }
+                    delay(1000)
+                }
+            }
             try {
+                phase = "Loading the AI (first time ~30–60 s)"
                 ensureEngine()
+                phase = "AI is reading your idea"
                 val key = "${story.id}|$filterOn|${prefs.storyLength}|${prefs.creativity}"
                 engine.stream(
                     key = key,
@@ -185,6 +204,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     userText = prompt,
                     temperature = prefs.creativity,
                 ).collect { partial ->
+                    if (partial.startsWith(StoryEngine.THINKING_PREFIX)) {
+                        phase = "AI is thinking (${partial.removePrefix(StoryEngine.THINKING_PREFIX)})"
+                        return@collect
+                    }
+                    phase = "Writing (${partial.length} characters)"
                     finalText = partial
                     val r = ContentFilter.check(partial, filterOn, prompt)
                     if (r is ContentFilter.Result.Blocked) {
@@ -197,22 +221,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // stopped by user or blocked by filter
             } catch (t: Throwable) {
                 blockedReason = null
-                finalText = ""
-                toast(t.message ?: "Something went wrong")
+                errorText = "⚠ The AI couldn't write this story: ${t.message ?: t.javaClass.simpleName}" +
+                    (if (finalText.isNotBlank()) "\n\n(The part written so far is kept above.)" else "")
             } finally {
+                ticker.cancel()
                 val current = _ui.value.stories.firstOrNull { it.id == story.id } ?: withUser
-                val aiMsg = when {
+                val added = mutableListOf<ChatMessage>()
+                when {
                     blockedReason != null -> {
                         engine.resetConversation()
-                        ChatMessage(false, blockedReason!!, blocked = true)
+                        added += ChatMessage(false, blockedReason!!, blocked = true)
                     }
-                    finalText.isNotBlank() -> ChatMessage(false, finalText.trim())
-                    else -> null
+                    else -> {
+                        if (finalText.isNotBlank()) added += ChatMessage(false, finalText.trim())
+                        if (errorText != null) added += ChatMessage(false, errorText!!, blocked = true)
+                        if (added.isEmpty()) added += ChatMessage(false,
+                            if (userStopped) "Stopped." else "⚠ The AI stopped without writing anything. Try again, or use Settings › Test the AI.",
+                            blocked = true)
+                    }
                 }
-                if (aiMsg != null) save(current.copy(messages = current.messages + aiMsg, updatedAt = System.currentTimeMillis()))
-                _ui.update { it.copy(generating = false, streamingText = "") }
+                userStopped = false
+                save(current.copy(messages = current.messages + added, updatedAt = System.currentTimeMillis()))
+                _ui.update { it.copy(generating = false, streamingText = "", genStatus = "") }
 
-                if (aiMsg != null && !aiMsg.blocked && prefs.autoIllustrate && illustrator?.modelsReady == true) {
+                val storyMsg = added.first()
+                if (!storyMsg.blocked && prefs.autoIllustrate && illustrator?.modelsReady == true) {
                     illustrate(story.id, current.messages.size) // index of the new AI message
                 }
             }
@@ -272,12 +305,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun ensureEngine() {
         if (engine.isLoaded) return
-        if (downloader.poll() !is ModelDownloader.State.Ready) error("The story AI is still downloading")
-        _ui.update { it.copy(engineStatus = "Loading the AI… (first time can take ~30 s)") }
-        try {
-            engine.load(downloader.modelFile, prefs.useGpu)
-        } finally {
-            _ui.update { it.copy(engineStatus = "") }
+        val state = withContext(Dispatchers.IO) { downloader.poll() }
+        if (state !is ModelDownloader.State.Ready) error("The story AI isn't downloaded yet (open Settings).")
+        engine.load(downloader.modelFile, prefs.useGpu)
+        _ui.update { it.copy(backend = engine.backendName) }
+    }
+
+    /** Settings > "Test the AI": short prompt that shows exactly what happens. */
+    fun testAi() {
+        viewModelScope.launch {
+            val t0 = System.currentTimeMillis()
+            val size = downloader.modelFile.length() / 1_048_576
+            _ui.update { it.copy(testResult = "Testing… model file ${size} MB") }
+            try {
+                ensureEngine()
+                val t1 = System.currentTimeMillis()
+                val reply = engine.oneShot("Write one sentence about a cat.")
+                val t2 = System.currentTimeMillis()
+                _ui.update { it.copy(testResult = "OK ✓  backend ${engine.backendName}, model ${size} MB\n" +
+                    "load ${(t1 - t0) / 1000}s, reply ${(t2 - t1) / 1000}s\nReply: ${reply.take(300).ifBlank { "(empty reply)" }}") }
+            } catch (t: Throwable) {
+                _ui.update { it.copy(testResult = "FAILED ✗  model ${size} MB, after ${(System.currentTimeMillis() - t0) / 1000}s\n" +
+                    "${t.javaClass.simpleName}: ${t.message}\n${t.cause?.message ?: ""}") }
+            }
         }
     }
 

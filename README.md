@@ -1,4 +1,4 @@
-# StoryLoom v1.0.0
+# StoryLoom v1.0.1
 
 Offline story elaboration app for Android tablets (Android 11+, 64-bit, 8 GB+ RAM recommended).
 
@@ -16,5 +16,5 @@ The app downloads its AI models once (needs internet):
 After that everything works offline.
 
 ## Build the APK
-- GitHub: push this folder to a repository; the workflow in `.github/workflows/build-apk.yml` builds `StoryLoom-v1.0.0.apk` (Actions tab → latest run → Artifacts).
+- GitHub: push this folder to a repository; the workflow in `.github/workflows/build-apk.yml` builds `StoryLoom-v1.0.1.apk` (Actions tab → latest run → Artifacts).
 - Windows with Android Studio: double-click `build-apk.bat`.

@@ -10,6 +10,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -23,6 +24,10 @@ import java.io.File
  * remembers that story's history ("continue", "make it scarier", ...).
  */
 class StoryEngine(private val context: Context) {
+
+    companion object {
+        const val THINKING_PREFIX = "\u0000thinking:"
+    }
 
     private var engine: Engine? = null
     private var conversation: Conversation? = null
@@ -44,6 +49,7 @@ class StoryEngine(private val context: Context) {
                     val cfg = EngineConfig(
                         modelPath = modelFile.absolutePath,
                         backend = if (b == "GPU") Backend.GPU() else Backend.CPU(),
+                        maxNumTokens = 4096,
                         cacheDir = context.cacheDir.path,
                     )
                     val e = Engine(cfg)
@@ -60,7 +66,8 @@ class StoryEngine(private val context: Context) {
     }
 
     /**
-     * Streams the reply as the growing full text (not deltas).
+     * Streams the reply as the growing full text (not deltas). While the model is still
+     * "thinking" (no story text yet) it emits [THINKING_PREFIX] + token count.
      * [key] identifies the story + settings; when it changes, a fresh conversation is created
      * from the saved [history].
      */
@@ -95,10 +102,22 @@ class StoryEngine(private val context: Context) {
             conversation!!
         }
         var full = ""
-        conv.sendMessageAsync(userText).collect { msg ->
+        var thinkingChunks = 0
+        conv.sendMessageAsync(
+            userText,
+            maxOutputToken = 2048,
+            thinkingConfig = ThinkingConfig(enableThinking = false),
+        ).collect { msg ->
             val chunk = msg.toString()
+            if (chunk.isEmpty()) {
+                if (msg.channels.isNotEmpty() && full.isEmpty()) {
+                    thinkingChunks++
+                    emit(THINKING_PREFIX + thinkingChunks)
+                }
+                return@collect
+            }
             // Handle both cumulative and delta style emissions.
-            full = if (chunk.startsWith(full) && full.isNotEmpty()) chunk else full + chunk
+            full = if (full.isNotEmpty() && chunk.startsWith(full)) chunk else full + chunk
             emit(full)
         }
     }
@@ -114,11 +133,16 @@ class StoryEngine(private val context: Context) {
                 )
             )
             try {
-                c.sendMessage(prompt).toString()
+                c.sendMessage(prompt, thinkingConfig = ThinkingConfig(enableThinking = false)).toString()
             } finally {
                 runCatching { c.close() }
             }
         }
+    }
+
+    /** Stops the reply that is being generated right now. */
+    fun cancel() {
+        runCatching { conversation?.cancelProcess() }
     }
 
     /** Forget the current conversation (story switched, settings changed, or edited). */
