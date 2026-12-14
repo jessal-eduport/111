@@ -16,24 +16,41 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Show available LiteRT-LM versions
-        run: curl -s https://dl.google.com/android/maven2/com/google/ai/edge/litertlm/litertlm-android/maven-metadata.xml | grep -o '<version>[^<]*' | tail -8
+      - name: Read version
+        run: |
+          V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "Building StoryLoom v$V"
+      - name: Restore signing key
+        env:
+          KS: ${{ secrets.STORYLOOM_KEYSTORE }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/storyloom.jks"
+            echo "STORYLOOM_KEYSTORE_FILE=$RUNNER_TEMP/storyloom.jks" >> "$GITHUB_ENV"
+            echo "Signing with the fixed StoryLoom key"
+          else
+            echo "::warning::STORYLOOM_KEYSTORE secret not set - signing with a temporary debug key"
+          fi
       - name: Build APK
+        env:
+          STORYLOOM_KEY_PASSWORD: ${{ secrets.STORYLOOM_KEY_PASSWORD }}
         run: chmod +x gradlew && ./gradlew :app:assembleRelease --stacktrace
       - name: Rename APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/*.apk out/StoryLoom-v1.0.1.apk
+          cp app/build/outputs/apk/release/*.apk "out/StoryLoom-v${VERSION}.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: StoryLoom-v1.0.1-apk
-          path: out/StoryLoom-v1.0.1.apk
+          name: StoryLoom-v${{ env.VERSION }}-apk
+          path: out/StoryLoom-v${{ env.VERSION }}.apk
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ls -la out/
-          TAG="storyloom-v1.0.1-build${{ github.run_number }}"
-          gh release create "$TAG" out/StoryLoom-v1.0.1.apk --target "${{ github.sha }}" \
-            --title "StoryLoom v1.0.1 (build ${{ github.run_number }})" \
-            --notes "Install on the tablet: download StoryLoom-v1.0.1.apk and open it." --repo "${{ github.repository }}"
+          TAG="storyloom-v${VERSION}-build${{ github.run_number }}"
+          NOTES=$(awk "/^## v${VERSION}/{f=1;next} /^## v/{f=0} f" CHANGELOG.md)
+          [ -z "$NOTES" ] && NOTES="StoryLoom v${VERSION}"
+          gh release create "$TAG" "out/StoryLoom-v${VERSION}.apk" --target "${{ github.sha }}" \
+            --title "StoryLoom v${VERSION} (build ${{ github.run_number }})" \
+            --notes "$NOTES" --repo "${{ github.repository }}"

@@ -13,15 +13,29 @@ android {
         minSdk = 30 // picture engine needs Android 11+
         targetSdk = 35
         ndk { abiFilters += setOf("arm64-v8a") }
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.9.0"
+    }
+
+    // One fixed key for every build (kept in GitHub secrets, never in the repo), so each new APK
+    // installs over the previous one and keeps chats and models. Falls back to the debug key
+    // when the secret isn't set.
+    val ksFile = System.getenv("STORYLOOM_KEYSTORE_FILE")?.let { file(it) }
+    signingConfigs {
+        create("release") {
+            if (ksFile != null && ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = System.getenv("STORYLOOM_KEY_PASSWORD")
+                keyAlias = "storyloom"
+                keyPassword = System.getenv("STORYLOOM_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so the APK installs directly for testing.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (ksFile != null && ksFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 
@@ -34,7 +48,7 @@ android {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     packaging {
         jniLibs {
             useLegacyPackaging = true
@@ -60,6 +74,7 @@ dependencies {
     // Google's on-device LLM runtime (successor to MediaPipe LLM Inference)
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.1")
 
-    // Offline picture generation (stable-diffusion.cpp / FLUX.2 Klein), Apache-2.0
-    implementation("io.github.aatricks:llmedge:latest.release")
+    // llmedge (Apache-2.0): pictures (stable-diffusion.cpp / FLUX.2 Klein), any GGUF chat model
+    // (llama.cpp) and Whisper speech-to-text.
+    implementation("io.github.aatricks:llmedge:0.4.7.2")
 }
