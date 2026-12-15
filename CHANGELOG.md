@@ -1,5 +1,11 @@
 # StoryLoom changelog
 
+## v2.4.0
+- **Updates inside the app**: StoryLoom checks for new versions by itself. When there is one, a card on the home screen says "Update available", with What's new, Update and Install now. You can also check any time in Settings › About. Stories, settings and AI models are kept.
+- The first time you install an update, Android asks you to allow StoryLoom to install apps. Allow it once.
+
+Update description: StoryLoom 2.4.0 can find, download and install its own updates.
+
 ## v2.3.0
 - **New Settings layout**: clear sections with icons (AI model & speed, Story writing, Talking, Pictures, Safety & app lock, Look, Backup & restore, About). Each shows a short summary of its current settings; tap to open.
 - **Adapts to phone and tablet**: on a phone, Settings is a list that opens each section. On a tablet (or wide screen), the list and the section sit side by side, and the story list stays on the left while a story is open on the right.

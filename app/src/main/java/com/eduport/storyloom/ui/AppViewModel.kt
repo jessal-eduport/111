@@ -15,6 +15,8 @@ import com.eduport.storyloom.ai.GgufEngine
 import com.eduport.storyloom.ai.Illustrator
 import com.eduport.storyloom.ai.ModelDownloader
 import com.eduport.storyloom.ai.StoryEngine
+import com.eduport.storyloom.ai.UpdateInfo
+import com.eduport.storyloom.ai.Updater
 import com.eduport.storyloom.ai.VoiceInput
 import com.eduport.storyloom.data.ChatMessage
 import com.eduport.storyloom.data.Illustration
@@ -94,6 +96,9 @@ data class UiState(
     val fontScale: Float = 1f,
     val theme: String = "system",
     val hasPin: Boolean = false,
+    val update: UpdateInfo? = null,        // newer version found on GitHub
+    val updateProgress: Float? = null,     // download progress; 1f = ready to install
+    val checkingUpdate: Boolean = false,
     val locked: Boolean = false,
     val toast: String? = null,
 ) {
@@ -111,6 +116,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private val voice = VoiceInput()
+    private val updater = Updater(app)
     private var voiceJob: Job? = null
     private var emptyListens = 0
 
@@ -167,10 +173,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val rows = withContext(Dispatchers.IO) { allModels().map { ModelRow(it, modelState(it)) } }
                 val s = rows.firstOrNull { it.info.id == prefs.activeModelId }?.state ?: ModelDownloader.State.Missing
                 val v = withContext(Dispatchers.IO) { ggufDownloader.poll(voiceModel) }
-                _ui.update { it.copy(modelState = s, models = rows, voiceModelState = v) }
+                val up = if (_ui.value.update != null) withContext(Dispatchers.IO) { updater.progress() } else null
+                _ui.update { it.copy(modelState = s, models = rows, voiceModelState = v, updateProgress = up) }
                 delay(if (rows.any { it.state is ModelDownloader.State.Downloading }) 1000 else 3000)
             }
         }
+        // Look for a newer version (at most every 6 hours, silently).
+        if (System.currentTimeMillis() - updater.lastCheck > 6 * 3600_000L) checkForUpdate(manual = false)
         // First install: start downloading the built-in story model automatically.
         if (prefs.activeModelId == ModelCatalog.BUILTIN_ID && downloader.poll() is ModelDownloader.State.Missing) downloader.start()
     }
@@ -836,6 +845,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             updateStory(story.id) { it.copy(messages = it.messages + ChatMessage(false, out)) }
         }
     }
+
+    // ---------- In-app updates ----------
+
+    fun checkForUpdate(manual: Boolean = true) {
+        viewModelScope.launch {
+            _ui.update { it.copy(checkingUpdate = true) }
+            try {
+                val info = updater.check()
+                _ui.update { it.copy(update = info) }
+                if (manual && info == null) toast("You have the latest version")
+            } catch (t: Throwable) {
+                if (manual) toast("Couldn't check for updates. Is the internet on?")
+            } finally {
+                _ui.update { it.copy(checkingUpdate = false) }
+            }
+        }
+    }
+
+    fun downloadUpdate() {
+        val info = _ui.value.update ?: return
+        updater.download(info)
+        _ui.update { it.copy(updateProgress = 0f) }
+        toast("Downloading StoryLoom v${info.version}…")
+    }
+
+    fun installUpdate() {
+        updater.install()?.let { toast(it) }
+    }
+
+    fun dismissUpdate() = _ui.update { it.copy(update = null) }
 
     // ---------- Settings: language, look, lock ----------
 

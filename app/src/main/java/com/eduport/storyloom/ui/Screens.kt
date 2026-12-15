@@ -173,6 +173,7 @@ fun HomeScreen(ui: UiState, vm: AppViewModel, onSettings: () -> Unit, onModels: 
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (ui.modelState !is ModelDownloader.State.Ready) DownloadBanner(ui)
+            ui.update?.let { UpdateBanner(ui, vm) }
             Box(Modifier.weight(1f)) { Column(Modifier.fillMaxSize()) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
@@ -726,7 +727,7 @@ private fun SettingsPage.subtitle(ui: UiState): String = when (this) {
     SettingsPage.SAFETY -> (if (ui.adultFilterOn) "18+ blocked" else "18+ allowed") + if (ui.hasPin) " • PIN lock on" else " • no lock"
     SettingsPage.LOOK -> "Text ${(ui.fontScale * 100).toInt()}% • " + when (ui.theme) { "light" -> "Light"; "dark" -> "Dark"; else -> "Phone setting" }
     SettingsPage.BACKUP -> "Save or restore all stories and pictures"
-    SettingsPage.ABOUT -> "StoryLoom $APP_VERSION"
+    SettingsPage.ABOUT -> "StoryLoom $APP_VERSION" + (ui.update?.let { " • update v${it.version} available" } ?: "")
 }
 
 /** True on tablets and big screens (and phones in landscape). */
@@ -952,6 +953,12 @@ private fun SettingsPageContent(page: SettingsPage, ui: UiState, vm: AppViewMode
                 }
                 SettingsPage.ABOUT -> SettingsCard("About StoryLoom") {
                     Text("Version $APP_VERSION", style = MaterialTheme.typography.titleSmall)
+                    if (ui.update != null) UpdateBanner(ui, vm)
+                    else OutlinedButton(onClick = { vm.checkForUpdate() }, enabled = !ui.checkingUpdate) {
+                        if (ui.checkingUpdate) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.SystemUpdate, null)
+                        Spacer(Modifier.width(6.dp)); Text("Check for updates")
+                    }
                     Text("Your own offline story and chat AI. After the AI models are downloaded, everything runs on this device; nothing is sent to the internet.",
                         style = MaterialTheme.typography.bodySmall)
                     Hint("Models: Gemma (Gemma Terms of Use), Llama 3.2 (Llama Community Licence), Qwen (Qwen licence), FLUX.2 Klein, Whisper (MIT). Runtimes: LiteRT-LM, llmedge / llama.cpp / whisper.cpp / stable-diffusion.cpp.")
@@ -1253,5 +1260,47 @@ fun LockScreen(vm: AppViewModel) {
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword))
             Button(onClick = { if (!vm.unlock(pin)) { wrong = true; pin = "" } }, enabled = pin.length >= 4) { Text("Unlock") }
         }
+    }
+}
+
+// ======================= In-app update =======================
+
+@Composable
+fun UpdateBanner(ui: UiState, vm: AppViewModel) {
+    val u = ui.update ?: return
+    var notes by remember { mutableStateOf(false) }
+    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.SystemUpdate, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Update available: v${u.version}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text("You have v${com.eduport.storyloom.BuildConfig.VERSION_NAME} • ${u.sizeMb} MB • stories and models are kept",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton(onClick = vm::dismissUpdate) { Icon(Icons.Default.Close, "Later") }
+            }
+            val p = ui.updateProgress
+            if (p != null && p < 1f) LinearProgressIndicator(progress = { p }, Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when {
+                    p == 1f -> Button(onClick = vm::installUpdate) { Text("Install now") }
+                    p != null -> Text("Downloading… ${(p * 100).toInt()}%", style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.align(Alignment.CenterVertically))
+                    else -> Button(onClick = vm::downloadUpdate) { Text("Update") }
+                }
+                if (u.notes.isNotBlank()) TextButton(onClick = { notes = true }) { Text("What's new") }
+            }
+        }
+    }
+    if (notes) {
+        AlertDialog(
+            onDismissRequest = { notes = false },
+            title = { Text("What's new in v${u.version}") },
+            text = { Text(u.notes.replace("**", ""), Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = { TextButton(onClick = { notes = false }) { Text("OK") } },
+        )
     }
 }
