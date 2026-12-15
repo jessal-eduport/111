@@ -60,7 +60,10 @@ class GgufEngine : ChatEngine {
      * and the reply, so long stories never overflow it.
      */
     private fun render(history: List<ChatMessage>, userText: String, systemChars: Int): String {
-        var budget = (ctx * 3 - systemChars - userText.length - 3500).coerceAtLeast(1200)
+        // About 3 characters per token in English; scripts like Malayalam use ~1.
+        val sample = userText + history.lastOrNull()?.text.orEmpty().take(500)
+        val perToken = if (sample.count { it.code < 128 } >= sample.length * 0.7) 3 else 1
+        var budget = (ctx * perToken - systemChars - userText.length - 1200 * perToken).coerceAtLeast(600)
         val recent = ArrayList<ChatMessage>()
         for (m in history.filter { !it.blocked && !it.chapter && it.text.isNotBlank() }.asReversed()) {
             if (recent.size >= 6) break

@@ -13,8 +13,8 @@ android {
         minSdk = 30 // picture engine needs Android 11+
         targetSdk = 35
         ndk { abiFilters += setOf("arm64-v8a") }
-        versionCode = 16
-        versionName = "2.8.0"
+        versionCode = 17
+        versionName = "2.8.1"
     }
 
     // One fixed key for every build (kept in GitHub secrets, never in the repo), so each new APK

@@ -58,9 +58,10 @@ object FileDownloader {
         finishedOrFailed.remove(id)
         dest.parentFile?.mkdirs()
         lateinit var task: Task
-        val job = scope.launch { run(task) }
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { run(task) }
         task = Task(id, title, url, dest, job)
         tasks[id] = task
+        job.start()
         DownloadService.ensureRunning(context.applicationContext)
     }
 
@@ -201,18 +202,26 @@ object FileDownloader {
 class DownloadService : Service() {
 
     private var loop: Job? = null
+    @Volatile private var lastStartId = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         val n = notification("Starting download…", 0, true)
-        if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        else startForeground(ID, n)
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            else startForeground(ID, n)
+        } catch (e: Exception) {
+            // e.g. Android 15's daily limit for background downloads: downloads still run while the app is open.
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (loop?.isActive != true) loop = CoroutineScope(Dispatchers.Default).launch {
             val nm = getSystemService(NotificationManager::class.java)
             while (isActive) {
                 val a = FileDownloader.activeSummary()
-                if (a == null && !FileDownloader.anyActive()) { stopSelf(); break }
+                if (a == null && !FileDownloader.anyActive()) { stopSelf(lastStartId); break }
                 if (a != null) {
                     val r = a.second
                     val text = when {

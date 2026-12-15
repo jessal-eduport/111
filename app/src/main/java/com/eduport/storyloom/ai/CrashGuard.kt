@@ -44,10 +44,19 @@ object CrashGuard {
         if (!m.exists()) return null
         val what = runCatching { m.readText() }.getOrDefault("unknown")
         m.delete()
+        // Only real crashes count; swiping the app away or Android closing it in the background doesn't.
+        val code = lastExitCode(c)
+        if (code != null && code !in setOf(ApplicationExitInfo.REASON_CRASH_NATIVE, ApplicationExitInfo.REASON_CRASH,
+                ApplicationExitInfo.REASON_LOW_MEMORY, ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE)) return null
         val reason = exitReason(c)
         if (reason.isNotBlank()) runCatching { lastCrash(c).writeText("While the AI was running ($what):\n$reason") }
         return what
     }
+
+    private fun lastExitCode(c: Context): Int? = runCatching {
+        c.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(c.packageName, 0, 3)
+            .firstOrNull { it.processName == c.packageName }?.reason
+    }.getOrNull()
 
     /** Short description of why the app's last run ended, from Android (Android 11+). */
     private fun exitReason(c: Context): String = runCatching {

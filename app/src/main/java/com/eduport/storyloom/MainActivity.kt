@@ -102,8 +102,9 @@ private fun Root(vm: AppViewModel) {
         )
     }
 
+    // The lock covers the screens instead of replacing them, so file pickers and typed text survive it.
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     when {
-        ui.locked -> LockScreen(vm)
         showModels -> {
             BackHandler { showModels = false }
             ModelsScreen(ui, vm, onBack = { showModels = false })
@@ -135,5 +136,7 @@ private fun Root(vm: AppViewModel) {
             ChatScreen(ui, vm, onBack = { vm.openStory(null) }, onSettings = { showSettings = true })
         }
         else -> HomeScreen(ui, vm, onSettings = { showSettings = true }, onModels = { showModels = true })
+    }
+    if (ui.locked) LockScreen(vm)
     }
 }

@@ -1,5 +1,20 @@
 # StoryLoom changelog
 
+## v2.8.1
+**Stability update after a full code review.**
+- **Empty chats and stories are removed** automatically when you leave them without writing anything.
+- Built-in model: can no longer be closed while it's still writing (a crash risk when pictures, GPU or model changes happened mid-story); its heavy work moved off the screen thread; long stories no longer overflow its memory; a failed reply no longer makes every next reply fail; Stop is handled correctly.
+- Taught facts, notes and favourite scenes now reach the built-in model on every message, not only the first.
+- Main points also update when automatic pictures are on.
+- Crash protection only reacts to real crashes, not to closing the app.
+- With an app lock set, file pickers (backup, restore, import) and what you were typing are no longer lost.
+- Audio book can't hang and uses little memory, even for long stories.
+- Backup now includes Teach the AI; restore is stricter about what it writes.
+- Downloads: two rare start/stop crashes fixed.
+- Creativity slider now affects downloaded models; Malayalam and other scripts fit the model's memory correctly.
+
+Update description: StoryLoom 2.8.1 is a stability update: empty chats are removed, and many crash and reliability fixes.
+
 ## v2.8.0
 - **Teach the AI** (Settings): add facts (“a laterite stone weighs about 40 kg”), your own stories (big or small, paste or import a .txt) and notes. While writing, the AI uses only the ones that match the scene, so the collection can grow as big as you like without slowing it down. Your stories teach it your style. Say “remember that …” in hands-free mode to add a fact by voice.
 - **Long stories are safer**: the conversation sent to downloaded models is cut to fit their memory, so it can't overflow.

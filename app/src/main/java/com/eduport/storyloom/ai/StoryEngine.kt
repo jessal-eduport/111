@@ -11,9 +11,13 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.ThinkingConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -31,7 +35,11 @@ class StoryEngine(private val context: Context) : ChatEngine {
 
     private var engine: Engine? = null
     private var conversation: Conversation? = null
-    private var conversationKey: String? = null
+    @Volatile private var conversationKey: String? = null
+    /** The conversation generating right now (for cancel). */
+    @Volatile private var active: Conversation? = null
+    /** Characters sent into the current conversation; rebuilt before it overflows the model's memory. */
+    private var charsInConversation = 0
     private val lock = Mutex()
 
     override var backendName: String = "-"
@@ -78,14 +86,25 @@ class StoryEngine(private val context: Context) : ChatEngine {
         userText: String,
         temperature: Float,
     ): Flow<String> = flow {
-        val conv = lock.withLock {
+        // The lock is held for the whole reply, so nothing can close the engine or start a
+        // second conversation while this one is writing.
+        lock.withLock {
             val e = engine ?: error("Story model not loaded")
-            if (conversationKey != key || conversation == null) {
+            // About 3 characters per token in English, ~1 in other scripts; the model holds 4096 tokens.
+            val perToken = if (userText.count { it.code < 128 } >= userText.length * 0.7) 3 else 1
+            val maxChars = 4096 * perToken - 2048 * perToken - systemInstruction.length
+            if (conversationKey != key || conversation == null || charsInConversation + userText.length > maxChars) {
                 runCatching { conversation?.close() }
-                val initial = history
-                    .filter { !it.blocked && it.text.isNotBlank() }
-                    .takeLast(12)
-                    .map { if (it.fromUser) Message.user(it.text) else Message.model(it.text) }
+                conversation = null
+                var budget = (maxChars - userText.length).coerceAtLeast(600)
+                val picked = history
+                    .filter { !it.blocked && !it.chapter && it.text.isNotBlank() }
+                    .asReversed()
+                    .takeWhile { m -> budget -= minOf(m.text.length, 3000); budget > 0 }
+                    .take(8)
+                    .asReversed()
+                val initial = picked.map { if (it.fromUser) Message.user(it.text.take(3000)) else Message.model(it.text.take(3000)) }
+                charsInConversation = picked.sumOf { minOf(it.text.length, 3000) }
                 conversation = e.createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of(systemInstruction),
@@ -99,28 +118,34 @@ class StoryEngine(private val context: Context) : ChatEngine {
                 )
                 conversationKey = key
             }
-            conversation!!
-        }
-        var full = ""
-        var thinkingChunks = 0
-        conv.sendMessageAsync(
-            userText,
-            maxOutputToken = 2048,
-            thinkingConfig = ThinkingConfig(enableThinking = false),
-        ).collect { msg ->
-            val chunk = msg.toString()
-            if (chunk.isEmpty()) {
-                if (msg.channels.isNotEmpty() && full.isEmpty()) {
-                    thinkingChunks++
-                    emit(THINKING_PREFIX + thinkingChunks)
+            val conv = conversation!!
+            active = conv
+            var full = ""
+            var thinkingChunks = 0
+            try {
+                conv.sendMessageAsync(
+                    userText,
+                    maxOutputToken = 2048,
+                    thinkingConfig = ThinkingConfig(enableThinking = false),
+                ).collect { msg ->
+                    val chunk = msg.toString()
+                    if (chunk.isEmpty()) {
+                        if (msg.channels.isNotEmpty() && full.isEmpty()) {
+                            thinkingChunks++
+                            emit(THINKING_PREFIX + thinkingChunks)
+                        }
+                        return@collect
+                    }
+                    // Handle both cumulative and delta style emissions.
+                    full = if (full.isNotEmpty() && chunk.startsWith(full)) chunk else full + chunk
+                    emit(full)
                 }
-                return@collect
+            } finally {
+                active = null
+                charsInConversation += userText.length + full.length
             }
-            // Handle both cumulative and delta style emissions.
-            full = if (full.isNotEmpty() && chunk.startsWith(full)) chunk else full + chunk
-            emit(full)
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     /** One-off prompt in a throwaway conversation (used for illustration scene prompts). */
     override suspend fun oneShot(prompt: String): String = withContext(Dispatchers.IO) {
@@ -132,9 +157,11 @@ class StoryEngine(private val context: Context) : ChatEngine {
                     samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.4),
                 )
             )
+            active = c
             try {
                 c.sendMessage(prompt, thinkingConfig = ThinkingConfig(enableThinking = false)).toString()
             } finally {
+                active = null
                 runCatching { c.close() }
             }
         }
@@ -142,19 +169,32 @@ class StoryEngine(private val context: Context) : ChatEngine {
 
     /** Stops the reply that is being generated right now. */
     override fun cancel() {
-        runCatching { conversation?.cancelProcess() }
-    }
-
-    /** Forget the current conversation (story switched, settings changed, or edited). */
-    override fun resetConversation() {
-        runCatching { conversation?.close() }
-        conversation = null
+        runCatching { active?.cancelProcess() }
+        // A cancelled conversation must not be reused.
         conversationKey = null
     }
 
+    /** Forget the current conversation; it is closed safely before the next reply. */
+    override fun resetConversation() {
+        conversationKey = null
+    }
+
+    /**
+     * Unloads the model. Stops any running reply, then frees the engine once that reply has let go
+     * of the lock (never while it is still writing).
+     */
     override fun close() {
-        resetConversation()
-        runCatching { engine?.close() }
+        cancel()
+        val e = engine
         engine = null
+        if (e == null) return
+        CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.UNDISPATCHED) {
+            lock.withLock {
+                runCatching { conversation?.close() }
+                conversation = null
+                conversationKey = null
+                runCatching { e.close() }
+            }
+        }
     }
 }

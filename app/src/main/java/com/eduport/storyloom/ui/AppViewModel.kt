@@ -154,7 +154,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _ui = MutableStateFlow(
         UiState(
-            stories = repo.loadAll(),
+            stories = repo.loadAll().let { all ->
+                // Clean up empty chats/stories left from earlier versions.
+                all.filter { it.messages.isEmpty() && it.characters.isEmpty() && it.mainIdea.isBlank() && it.genre.isBlank() }
+                    .forEach { repo.delete(it.id) }
+                all.filterNot { it.messages.isEmpty() && it.characters.isEmpty() && it.mainIdea.isBlank() && it.genre.isBlank() }
+            },
             adultFilterOn = prefs.adultFilterOn,
             storyLength = prefs.storyLength,
             creativity = prefs.creativity,
@@ -359,9 +364,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refresh(openId = s.id)
     }
 
+    /** A new chat/story you left without writing anything (and without characters or an idea). */
+    private fun isEmptyStory(s: Story) =
+        s.messages.isEmpty() && s.characters.isEmpty() && s.mainIdea.isBlank() && s.genre.isBlank()
+
     fun openStory(id: String?) {
+        val prev = _ui.value.openStory
         if (id != _ui.value.openStoryId) engine.resetConversation()
         _ui.update { it.copy(openStoryId = id, nextIdeas = emptyList(), suggestedChars = emptyList()) }
+        // Leaving an empty new chat or story removes it, so empty ones don't pile up.
+        if (prev != null && prev.id != id && isEmptyStory(prev) && !_ui.value.generating) {
+            repo.delete(prev.id)
+            refresh(openId = id)
+        }
     }
 
     fun renameStory(id: String, title: String) = updateStory(id) { it.copy(title = title.ifBlank { it.title }) }
@@ -502,7 +517,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 phase = "Loading the AI (first time ~30–60 s)"
                 ensureEngine()
                 phase = "AI is reading your idea"
-                val key = "${story.id}|$filterOn|${prefs.storyLength}|${prefs.creativity}|${prefs.simpleEnglish}|${prefs.activeModelId}|${story.summaryUpTo}|${story.bible.hashCode()}|${story.summary.hashCode()}"
+                val taught = taughtFor(prompt, story)
+                val favs = favourites()
+                val key = "${taught.hashCode()}|${favs.hashCode()}|${story.id}|$filterOn|${prefs.storyLength}|${prefs.creativity}|${prefs.simpleEnglish}|${prefs.activeModelId}|${story.summaryUpTo}|${story.bible.hashCode()}|${story.summary.hashCode()}"
                 val recent = (if (story.summaryUpTo > 0) story.messages.drop(story.summaryUpTo) else story.messages)
                     .filter { !it.chapter }
                 var firstAt = 0L
@@ -511,10 +528,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     systemInstruction = if (story.isCharacter) {
                         val c = story.characters.firstOrNull() ?: StoryCharacter("the character")
                         ContentFilter.characterInstruction(filterOn, c.name, c.nature, c.details,
-                            listOf(story.mainIdea, story.summary, taughtFor(prompt, story)).filter { it.isNotBlank() }.joinToString("\n"), prefs.storyLanguage)
+                            listOf(story.mainIdea, story.summary, taught).filter { it.isNotBlank() }.joinToString("\n"), prefs.storyLanguage)
                     } else ContentFilter.systemInstruction(
                         filterOn, prefs.storyLength.words, story.isChat, prefs.simpleEnglish, story.summary,
-                        if (story.isChat) "" else story.bible, prefs.storyLanguage, favourites(), taughtFor(prompt, story)),
+                        if (story.isChat) "" else story.bible, prefs.storyLanguage, favs, taught),
                     history = recent,
                     userText = prompt + ContentFilter.styleReminder(prefs.storyLanguage, prefs.simpleEnglish),
                     temperature = prefs.creativity,
@@ -541,6 +558,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (c: kotlinx.coroutines.CancellationException) {
                 // stopped by user or blocked by filter
             } catch (t: Throwable) {
+                engine.resetConversation()
                 blockedReason = null
                 errorText = "⚠ The AI couldn't write this story: ${t.message ?: t.javaClass.simpleName}" +
                     (if (finalText.isNotBlank()) "\n\n(The part written so far is kept above.)" else "")
@@ -617,7 +635,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 scenes.forEachIndexed { i, scene ->
                     if (ContentFilter.check(scene, filterOn, msg.text.take(2000)) is ContentFilter.Result.Blocked) return@forEachIndexed
                     // Free the chat model's memory before drawing (only one heavy model at a time).
-                    if (i == 0) engine.close()
+                    if (i == 0) {
+                        while (_ui.value.generating) delay(500)
+                        engine.close()
+                    }
                     _ui.update { it.copy(illustrating = "Drawing picture ${i + 1} of ${scenes.size}… (about 1–3 min)", illustrateProgress = i.toFloat() / scenes.size) }
                     val path = ill.illustrate(scene, style, storyId)
                     val after = ((i + 1) * paragraphs.size / (scenes.size + 1)).coerceIn(0, maxOf(0, paragraphs.size - 1))
@@ -630,6 +651,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 if (added.isEmpty()) toast("No pictures were drawn")
+                updateSummary(storyId)
             } catch (t: Throwable) {
                 toast("Picture failed: ${t.message}")
             } finally {
@@ -746,7 +768,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAdultFilter(on: Boolean) { prefs.adultFilterOn = on; engine.resetConversation(); _ui.update { it.copy(adultFilterOn = on) } }
     fun setLength(l: StoryLength) { prefs.storyLength = l; _ui.update { it.copy(storyLength = l) } }
-    fun setCreativity(v: Float) { prefs.creativity = v; _ui.update { it.copy(creativity = v) } }
+    fun setCreativity(v: Float) {
+        prefs.creativity = v
+        if (!_ui.value.generating) ggufEngine.close()   // reloads with the new creativity on the next message
+        engine.resetConversation()
+        _ui.update { it.copy(creativity = v) }
+    }
     fun setAutoIllustrate(v: Boolean) { prefs.autoIllustrate = v; _ui.update { it.copy(autoIllustrate = v) } }
     fun setPicturesPerStory(v: Int) { prefs.picturesPerStory = v; _ui.update { it.copy(picturesPerStory = prefs.picturesPerStory) } }
     fun setUseGpu(v: Boolean) { prefs.useGpu = v; liteEngine.close(); _ui.update { it.copy(useGpu = v) } }
@@ -1148,6 +1175,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val files = getApplication<Application>().filesDir
                     getApplication<Application>().contentResolver.openOutputStream(uri)?.use { os ->
                         java.util.zip.ZipOutputStream(os).use { zip ->
+                            java.io.File(files, "knowledge.json").takeIf { it.exists() }?.let { k ->
+                                zip.putNextEntry(java.util.zip.ZipEntry("knowledge.json"))
+                                k.inputStream().use { it.copyTo(zip) }
+                                zip.closeEntry()
+                            }
                             listOf("stories", "images").forEach { d ->
                                 java.io.File(files, d).walkTopDown().filter { it.isFile }.forEach { f ->
                                     zip.putNextEntry(java.util.zip.ZipEntry(f.relativeTo(files).path))
@@ -1178,8 +1210,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 val e = zip.nextEntry ?: break
                                 val out = java.io.File(files, e.name).canonicalFile
                                 // Only stories/ and images/, never outside the app folder.
-                                if (!e.isDirectory && out.path.startsWith(files.canonicalPath + "/") &&
-                                    (e.name.startsWith("stories/") || e.name.startsWith("images/"))) {
+                                val okRoots = listOf(java.io.File(files, "stories").canonicalPath + "/", java.io.File(files, "images").canonicalPath + "/")
+                                val isKnowledge = e.name == "knowledge.json" && out.path == java.io.File(files, "knowledge.json").canonicalPath
+                                if (!e.isDirectory && (okRoots.any { out.path.startsWith(it) } || isKnowledge)) {
                                     out.parentFile?.mkdirs()
                                     out.outputStream().use { zip.copyTo(it) }
                                     if (e.name.endsWith(".json")) count++
@@ -1190,6 +1223,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     count
                 }
                 refresh()
+                _ui.update { it.copy(knowledge = knowledgeStore.load()) }
                 toast("Restored $n stories")
             } catch (t: Throwable) {
                 toast("Restore failed: ${t.message}")
@@ -1225,9 +1259,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     @Deprecated("Deprecated in Java") override fun onError(id: String?) { done.completeExceptionally(IllegalStateException("voice error")) }
                 })
                 parts.forEachIndexed { i, p ->
-                    engineTts.synthesizeToFile(p, null, java.io.File(dir, "p%04d.wav".format(i)), "a$i")
+                    if (engineTts.synthesizeToFile(p, null, java.io.File(dir, "p%04d.wav".format(i)), "a$i") != TextToSpeech.SUCCESS)
+                        error("The phone's voice couldn't read part ${i + 1}")
                 }
-                done.await()
+                kotlinx.coroutines.withTimeout(parts.size * 60_000L + 30_000L) { done.await() }
                 val out = java.io.File(app.cacheDir, "exports/${story.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifBlank { "Story" }} audio book.wav")
                 withContext(Dispatchers.IO) { joinWavs(parts.indices.map { java.io.File(dir, "p%04d.wav".format(it)) }, out) }
                 Exporter.shareFile(app, out, "audio/wav")
@@ -1240,32 +1275,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Joins WAV files with the same format into one WAV file. */
+    /** Joins WAV files with the same format into one WAV file, streaming (no big memory use). */
     private fun joinWavs(inputs: List<java.io.File>, out: java.io.File) {
         out.parentFile?.mkdirs()
-        var header: ByteArray? = null
-        val pcm = java.io.ByteArrayOutputStream()
-        inputs.filter { it.exists() }.forEach { f ->
-            val b = f.readBytes()
-            // Find the "data" chunk.
-            var i = 12
-            while (i + 8 <= b.size) {
-                val id = String(b, i, 4, Charsets.US_ASCII)
-                val len = java.nio.ByteBuffer.wrap(b, i + 4, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
-                if (id == "data") {
-                    if (header == null) header = b.copyOfRange(0, i + 8)
-                    pcm.write(b, i + 8, minOf(len, b.size - i - 8))
-                    break
+        var headerLen = -1
+        var dataLen = 0L
+        java.io.RandomAccessFile(out, "rw").use { raf ->
+            raf.setLength(0)
+            inputs.filter { it.exists() }.forEach { f ->
+                java.io.RandomAccessFile(f, "r").use { src ->
+                    // Find the "data" chunk.
+                    var i = 12L
+                    val hdr = ByteArray(8)
+                    while (i + 8 <= src.length()) {
+                        src.seek(i); src.readFully(hdr)
+                        val id = String(hdr, 0, 4, Charsets.US_ASCII)
+                        val len = java.nio.ByteBuffer.wrap(hdr, 4, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xffffffffL
+                        if (id == "data") {
+                            if (headerLen < 0) {
+                                val h = ByteArray((i + 8).toInt()); src.seek(0); src.readFully(h)
+                                raf.write(h); headerLen = h.size
+                            }
+                            src.seek(i + 8)
+                            var left = minOf(len, src.length() - i - 8)
+                            val buf = ByteArray(1 shl 16)
+                            while (left > 0) {
+                                val n = src.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                                if (n <= 0) break
+                                raf.write(buf, 0, n); left -= n; dataLen += n
+                            }
+                            break
+                        }
+                        i += 8 + len
+                    }
                 }
-                i += 8 + len
             }
+            if (headerLen < 0) error("No audio was produced")
+            fun le(v: Long) = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(v.toInt()).array()
+            raf.seek(4); raf.write(le(headerLen - 8 + dataLen))
+            raf.seek((headerLen - 4).toLong()); raf.write(le(dataLen))
         }
-        val h = header ?: error("No audio was produced")
-        val data = pcm.toByteArray()
-        val bb = java.nio.ByteBuffer.wrap(h).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        bb.putInt(4, h.size - 8 + data.size)
-        bb.putInt(h.size - 4, data.size)
-        out.outputStream().use { it.write(h); it.write(data) }
     }
 
     // ---------- Talking: offline speech-to-text (Whisper) + voice commands ----------
