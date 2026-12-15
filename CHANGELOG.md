@@ -1,5 +1,10 @@
 # StoryLoom changelog
 
+## v3.3.4
+- **Smoother scrolling while the AI writes**: if you are at the bottom, the page follows the new words little by little. If you scroll up to read, the page stays exactly where you are and no longer jumps up and down.
+
+Update description: StoryLoom 3.3.4 makes scrolling smooth while the AI is writing.
+
 ## v3.3.3
 - **Fix: writing showed up in every chat.** The live text, Stop button and picture progress now appear only in the chat or story they belong to. If the AI is busy in one chat, other chats say so instead of mixing things up.
 

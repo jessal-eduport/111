@@ -315,8 +315,20 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
     val listState = rememberLazyListState()
     val itemCount = story.messages.size + (if (busyHere) 1 else 0)
 
-    LaunchedEffect(itemCount, ui.streamingText.length / 200) {
-        if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
+    // Follow the writing only while you're at the bottom. If you scroll up to read, the page stays put.
+    var followBottom by remember(story.id) { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress to listState.canScrollForward }.collect { (moving, canGoDown) ->
+            if (moving) followBottom = !canGoDown
+        }
+    }
+    // A new message (yours or the AI's) brings you to the bottom.
+    LaunchedEffect(story.id, itemCount) {
+        if (itemCount > 0) { followBottom = true; listState.scrollToItem(itemCount - 1, Int.MAX_VALUE / 4) }
+    }
+    // While writing: keep the newest words in view, a little at a time, without jumping to the start of the scene.
+    LaunchedEffect(ui.streamingText.length) {
+        if (busyHere && followBottom && itemCount > 0) listState.scrollToItem(itemCount - 1, Int.MAX_VALUE / 4)
     }
 
     Scaffold(
