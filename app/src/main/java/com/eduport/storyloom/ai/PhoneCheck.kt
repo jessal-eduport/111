@@ -43,7 +43,7 @@ object PhoneCheck {
             .filter { it.isNotBlank() && it != Build.UNKNOWN }.joinToString(" ") else Build.HARDWARE
 
         val (modelId, modelName, ctx) = when {
-            ramGb >= 11 -> Triple("gemma3-4b-qat", "Gemma 3 4B", 8192)
+            ramGb >= 11 -> Triple("gemma3-4b-qat", "Gemma 3 4B", 4096)
             ramGb >= 7 -> Triple("gemma3-4b-qat", "Gemma 3 4B", 4096)
             ramGb >= 5 -> Triple("gemma3-1b-qat", "Gemma 3 1B", 4096)
             else -> Triple("gemma3-1b-qat", "Gemma 3 1B", 2048)
@@ -53,7 +53,7 @@ object PhoneCheck {
 
         val notes = buildList {
             add(when {
-                ramGb >= 11 -> "Plenty of memory: 4B models run well, and long stories can use memory 8192."
+                ramGb >= 11 -> "Plenty of memory: 4B models run well. Memory 4096 is fastest; 8192 is possible for very long stories."
                 ramGb >= 7 -> "Good memory: 4B models run well at memory 4096."
                 else -> "Limited memory: use the small 1B model for smooth speed."
             })

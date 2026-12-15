@@ -1,5 +1,12 @@
 # StoryLoom changelog
 
+## v2.7.1
+- **Crash protection**: if the app closes while the AI is writing, StoryLoom notices on the next start and switches to safer settings by itself, step by step: GPU off for the built-in model, memory 4096 and 4 threads, and finally back to the built-in model. It tells you what it changed.
+- **Last crash report** in Settings › About, with the exact reason, to help fix it.
+- Phone check now suggests memory 4096 (fast and stable) instead of 8192.
+
+Update description: StoryLoom 2.7.1 protects against AI crashes by switching to safer settings automatically and shows a crash report.
+
 ## v2.7.0
 - **Phone check**: after installing, StoryLoom checks your phone (memory, processor cores, free storage, chip) and suggests the best model, memory size and threads. One tap on **Apply best settings** sets everything up (and starts the download if needed).
 - The AI models screen marks **✓ Best fit for this phone** and warns when a model may be **too big** for the phone's memory.

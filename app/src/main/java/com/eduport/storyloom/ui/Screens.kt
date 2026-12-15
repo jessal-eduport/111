@@ -968,6 +968,11 @@ private fun SettingsPageContent(page: SettingsPage, ui: UiState, vm: AppViewMode
                     }
                     Text("Your own offline story and chat AI. After the AI models are downloaded, everything runs on this device; nothing is sent to the internet.",
                         style = MaterialTheme.typography.bodySmall)
+                    if (ui.lastCrash.isNotBlank()) {
+                        HorizontalDivider()
+                        Text("Last crash report", style = MaterialTheme.typography.titleSmall)
+                        SelectionContainer { Text(ui.lastCrash, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+                    }
                     Hint("Models: Gemma (Gemma Terms of Use), Llama 3.2 (Llama Community Licence), Qwen (Qwen licence), FLUX.2 Klein, Whisper (MIT). Runtimes: LiteRT-LM, llmedge / llama.cpp / whisper.cpp / stable-diffusion.cpp.")
                 }
             }

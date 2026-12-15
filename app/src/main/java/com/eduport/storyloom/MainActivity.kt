@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.eduport.storyloom.ai.CrashGuard.installHandler(applicationContext)
         enableEdgeToEdge()
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -91,6 +92,15 @@ private fun Root(vm: AppViewModel) {
     }
 
     val needsSetup = ui.modelState !is ModelDownloader.State.Ready && !ui.skippedSetup
+
+    ui.crashNotice?.let { msg ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = vm::dismissCrashNotice,
+            title = { androidx.compose.material3.Text("The AI crashed last time") },
+            text = { androidx.compose.material3.Text(msg + if (ui.lastCrash.isNotBlank()) "\n\nDetails:\n" + ui.lastCrash.take(600) else "") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = vm::dismissCrashNotice) { androidx.compose.material3.Text("OK") } },
+        )
+    }
 
     when {
         ui.locked -> LockScreen(vm)

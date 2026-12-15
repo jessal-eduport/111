@@ -10,6 +10,7 @@ import android.speech.tts.UtteranceProgressListener
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.eduport.storyloom.ai.ChatEngine
+import com.eduport.storyloom.ai.CrashGuard
 import com.eduport.storyloom.ai.GgufDownloader
 import com.eduport.storyloom.ai.GgufEngine
 import com.eduport.storyloom.ai.Illustrator
@@ -103,6 +104,8 @@ data class UiState(
     val updateDetail: String = "",
     val checkingUpdate: Boolean = false,
     val phone: PhoneReport? = null,
+    val crashNotice: String? = null,          // shown once after the AI crashed the app
+    val lastCrash: String = "",
     val showPhoneCheck: Boolean = false,      // first-run "your phone" card
     val locked: Boolean = false,
     val toast: String? = null,
@@ -184,6 +187,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         (up != null && up < 1f)) 1000 else 3000)
             }
         }
+        // Did the app die while the AI was running last time? Switch to safer settings.
+        CrashGuard.checkOnStart(getApplication())?.let { what -> recoverFromCrash(what) }
+        _ui.update { it.copy(lastCrash = CrashGuard.lastReport(getApplication())) }
         // Check what this phone can handle; show the suggestion once after installing.
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { PhoneCheck.run(getApplication()) }.getOrNull() }
@@ -392,11 +398,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(setupBusy = true, voiceStatus = "Filling in the story setup…") }
             try {
                 ensureEngine()
-                val out = engine.oneShot(
+                val out = guarded { engine.oneShot(
                     "Read this description of a story the user wants to write and fill in the setup.\n" +
                     "Answer ONLY with lines in exactly this format (one CHARACTER line per character, leave a value empty if not given):\n" +
                     "CHARACTER: name | nature/personality | age, looks or relation\n" +
-                    "GENRE: ...\nIDEA: ...\nSETTING: ...\n\nDESCRIPTION:\n$text")
+                    "GENRE: ...\nIDEA: ...\nSETTING: ...\n\nDESCRIPTION:\n$text") }
                 val chars = mutableListOf<StoryCharacter>()
                 var genre = ""; var idea = ""; var setting = ""
                 out.lines().map { it.trim().trimStart('-', '*', ' ') }.forEach { line ->
@@ -496,7 +502,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val recent = (if (story.summaryUpTo > 0) story.messages.drop(story.summaryUpTo) else story.messages)
                     .filter { !it.chapter }
                 var firstAt = 0L
-                engine.stream(
+                guarded { engine.stream(
                     key = key,
                     systemInstruction = if (story.isCharacter) {
                         val c = story.characters.firstOrNull() ?: StoryCharacter("the character")
@@ -527,7 +533,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         throw kotlinx.coroutines.CancellationException("blocked")
                     }
                     _ui.update { it.copy(streamingText = partial) }
-                }
+                } }
             } catch (c: kotlinx.coroutines.CancellationException) {
                 // stopped by user or blocked by filter
             } catch (t: Throwable) {
@@ -585,7 +591,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 _ui.update { it.copy(illustrating = "Planning pictures…") }
                 ensureEngine()
-                val reply = engine.oneShot(
+                val reply = guarded { engine.oneShot(
                     "Read this story. First write one line starting with STYLE: giving the art style and mood " +
                         "that fits the story's genre and feeling in under 15 words (for example: dark eerie horror, " +
                         "cold moonlight, deep shadows / warm soft romantic glow, pastel colours / realistic, muted " +
@@ -596,7 +602,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             ?.joinToString("\n", "\nWhen a character appears, always describe them with these exact looks so they look the same in every picture:\n") {
                                 "${it.name}: ${it.details.ifBlank { it.nature }}" } ?: "") +
                         "\n\nSTORY:\n${msg.text.take(6000)}"
-                ).lines().map { it.trim() }.filter { it.isNotEmpty() }
+                ) }.lines().map { it.trim() }.filter { it.isNotEmpty() }
                 val style = reply.firstOrNull { it.startsWith("STYLE:", ignoreCase = true) }
                     ?.substringAfter(":")?.trim().orEmpty().ifBlank { "storybook illustration, vibrant colours" }
                 val scenes = reply.filterNot { it.startsWith("STYLE:", ignoreCase = true) }
@@ -651,7 +657,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     (if (story.summary.isNotBlank()) "OLD MAIN POINTS:\n${story.summary}\n\n" else "") +
                     "NEW SCENES:\n${older.takeLast(8000)}"
                 ensureEngine()
-                val sum = engine.oneShot(prompt).trim()
+                val sum = guarded { engine.oneShot(prompt) }.trim()
                 if (sum.isNotBlank()) updateStory(storyId) { it.copy(summary = sum.take(2500), summaryUpTo = upTo) }
                 detectNewCharacters(storyId, older)
             } catch (_: Throwable) {
@@ -660,13 +666,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** What the AI is about to do, so a crash can be recognised on the next start. */
+    private fun aiTag(): String {
+        val m = activeModel()
+        return if (m.isBuiltin) "builtin|gpu=${prefs.useGpu}" else "gguf|${m.id}|ctx=${prefs.contextSize}|threads=${prefs.threads}"
+    }
+
+    /** Runs AI work with the crash marker set. */
+    private suspend fun <T> guarded(block: suspend () -> T): T {
+        CrashGuard.mark(getApplication(), aiTag())
+        try { return block() } finally { CrashGuard.clear(getApplication()) }
+    }
+
+    /** Steps down to safer settings after the AI crashed the app. */
+    private fun recoverFromCrash(what: String) {
+        val msg = when {
+            what.startsWith("builtin") && what.contains("gpu=true") -> {
+                prefs.useGpu = false
+                "The built-in AI crashed while using the phone's graphics chip (GPU). I switched it to the processor (CPU). It's a bit slower but stable. Please try again."
+            }
+            what.startsWith("gguf") && (Regex("ctx=(\\d+)").find(what)?.groupValues?.get(1)?.toIntOrNull() ?: 0) > 4096 -> {
+                prefs.contextSize = 4096; prefs.threads = 4
+                "The AI crashed with memory set to ${Regex("ctx=(\\d+)").find(what)?.groupValues?.get(1)}. I lowered it to 4096 and 4 threads, which is the setting that worked in PocketPal. Please try again."
+            }
+            what.startsWith("gguf") && (Regex("threads=(\\d+)").find(what)?.groupValues?.get(1)?.toIntOrNull() ?: 4) != 4 -> {
+                prefs.threads = 4
+                "The AI crashed. I set threads back to 4. Please try again."
+            }
+            what.startsWith("gguf") -> {
+                prefs.activeModelId = ModelCatalog.BUILTIN_ID; prefs.useGpu = false
+                "This downloaded model crashed on your phone even with safe settings. I switched back to the built-in model (Gemma 4 E2B, CPU) so you can keep writing. Please send a screenshot of Settings › About › Last crash report so it can be fixed."
+            }
+            else -> "The app closed while the AI was working. Please try again."
+        }
+        _ui.update { it.copy(crashNotice = msg, activeModelId = prefs.activeModelId, contextSize = prefs.contextSize,
+            threads = prefs.threads, useGpu = prefs.useGpu) }
+    }
+
+    fun dismissCrashNotice() = _ui.update { it.copy(crashNotice = null) }
+
     private suspend fun ensureEngine() {
         if (engine.isLoaded) return
         val m = activeModel()
         val state = withContext(Dispatchers.IO) { modelState(m) }
         if (state !is ModelDownloader.State.Ready) error("${m.name} isn't downloaded yet (open Models).")
-        if (m.isBuiltin) liteEngine.load(downloader.modelFile, prefs.useGpu)
-        else ggufEngine.load(ggufDownloader.file(m), prefs.contextSize, prefs.threads, prefs.creativity)
+        guarded {
+            if (m.isBuiltin) liteEngine.load(downloader.modelFile, prefs.useGpu)
+            else ggufEngine.load(ggufDownloader.file(m), prefs.contextSize, prefs.threads, prefs.creativity)
+        }
         _ui.update { it.copy(backend = engine.backendName) }
     }
 
@@ -680,7 +727,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 ensureEngine()
                 val t1 = System.currentTimeMillis()
-                val reply = engine.oneShot("Write one sentence about a cat.")
+                val reply = guarded { engine.oneShot("Write one sentence about a cat.") }
                 val t2 = System.currentTimeMillis()
                 _ui.update { it.copy(testResult = "OK ✓  backend ${engine.backendName}, model ${size} MB\n" +
                     "load ${(t1 - t0) / 1000}s, reply ${(t2 - t1) / 1000}s\nReply: ${reply.take(300).ifBlank { "(empty reply)" }}") }
@@ -749,7 +796,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(busy = label) }
         return try {
             ensureEngine()
-            engine.oneShot(prompt).trim()
+            guarded { engine.oneShot(prompt) }.trim()
         } catch (t: Throwable) {
             toast("Couldn't do that: ${t.message ?: t.javaClass.simpleName}"); null
         } finally {
@@ -870,8 +917,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val known = story.characters.joinToString(", ") { it.name }.ifBlank { "(none)" }
             val out = runCatching {
-                engine.oneShot("List NEW named characters in these scenes who are not in this list: $known. " +
-                    "One per line as: NAME | nature in a few words. If there are none, answer NONE.\n\nSCENES:\n${scenesText.takeLast(6000)}")
+                guarded { engine.oneShot("List NEW named characters in these scenes who are not in this list: $known. " +
+                    "One per line as: NAME | nature in a few words. If there are none, answer NONE.\n\nSCENES:\n${scenesText.takeLast(6000)}") }
             }.getOrNull() ?: return@launch
             val found = out.lines().map { it.trim().trimStart('-', '*', ' ') }
                 .filter { it.contains("|") && !it.startsWith("NONE", true) }
