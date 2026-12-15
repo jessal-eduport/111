@@ -1,5 +1,11 @@
 # StoryLoom changelog
 
+## v3.0.1
+- **Stop a picture** while it's being drawn: tap Stop next to the progress bar (in stories and chats). Pictures already finished are kept.
+- **Automatic pictures removed**: pictures are only drawn when you tap “Add pictures” or ask for one.
+
+Update description: StoryLoom 3.0.1 lets you stop a picture while it's drawing and removes automatic pictures.
+
 ## v3.0.0
 Everything from 2.10.0 below, plus:
 - **Make a picture from your own words** in chat: “create a portrait of an old fisherman”, or type anything and tap the 🖼 picture button. Portrait, landscape or square; say a style (anime, sketch…) to use it.

@@ -611,7 +611,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (!storyMsg.blocked) speak("${story.id}#${current.messages.size}", storyMsg.text, fromHandsFree = true)
                     else startListening()
                 }
-                if (!storyMsg.blocked && prefs.autoIllustrate && illustrator?.modelsReady == true && !story.isChat) {
+                if (false) {  // automatic pictures removed: pictures only when the user asks
                     illustrate(story.id, current.messages.size) // index of the new AI message
                 } else if (!storyMsg.blocked && !story.isChat) {
                     updateSummary(story.id)
@@ -651,7 +651,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ?: "high quality illustration, beautiful lighting"
         // What to draw: the request without "create a … of".
         val subject = prompt.replace(Regex("^(please\\s+)?(create|draw|make|generate|paint|sketch|give me)\\s+(me\\s+)?(an?\\s+)?", RegexOption.IGNORE_CASE), "")
-        viewModelScope.launch {
+        pictureJob = viewModelScope.launch {
             try {
                 // Free the chat model's memory first (one heavy model at a time).
                 while (_ui.value.generating) delay(500)
@@ -668,6 +668,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     s.copy(messages = s.messages + ChatMessage(false, "Here is your picture ($shape).",
                         illustrations = listOf(Illustration(path, 0, subject))), updatedAt = System.currentTimeMillis())
                 }
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                updateStory(story.id) { s -> s.copy(messages = s.messages + ChatMessage(false, "Picture stopped.", blocked = true)) }
             } catch (t: Throwable) {
                 updateStory(story.id) { s -> s.copy(messages = s.messages + ChatMessage(false, "⚠ The picture couldn't be drawn: ${t.message}", blocked = true)) }
             } finally {
@@ -681,7 +683,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val ill = illustrator ?: return
         if (!ill.modelsReady) return toast("Download the picture models first (Settings)")
         phoneTooHotOrLow()?.let { return toast(it) }
-        viewModelScope.launch {
+        if (_ui.value.illustrating != null) return
+        pictureJob = viewModelScope.launch {
             val story = _ui.value.stories.firstOrNull { it.id == storyId } ?: return@launch
             val msg = story.messages.getOrNull(msgIndex) ?: return@launch
             if (msg.fromUser || msg.blocked) return@launch
@@ -739,6 +742,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (added.isEmpty()) toast("No pictures were drawn")
                 updateSummary(storyId)
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                // stopped by the user: pictures already drawn are kept
             } catch (t: Throwable) {
                 toast("Picture failed: ${t.message}")
             } finally {
@@ -861,7 +866,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         engine.resetConversation()
         _ui.update { it.copy(creativity = v) }
     }
-    fun setAutoIllustrate(v: Boolean) { prefs.autoIllustrate = v; _ui.update { it.copy(autoIllustrate = v) } }
+    fun setAutoIllustrate(v: Boolean) { prefs.autoIllustrate = false; _ui.update { it.copy(autoIllustrate = false) } }
+
+    // ---------- Stop a picture ----------
+
+    private var pictureJob: kotlinx.coroutines.Job? = null
+
+    /** Stops the picture being drawn now (and any others queued for that scene). */
+    fun stopPictures() {
+        illustrator?.cancel()
+        pictureJob?.cancel()
+        pictureJob = null
+        _ui.update { it.copy(illustrating = null, illustrateProgress = 0f) }
+        toast("Picture stopped")
+    }
     fun setPicturesPerStory(v: Int) { prefs.picturesPerStory = v; _ui.update { it.copy(picturesPerStory = prefs.picturesPerStory) } }
     fun setUseGpu(v: Boolean) { prefs.useGpu = v; liteEngine.close(); _ui.update { it.copy(useGpu = v) } }
     fun setContextSize(v: Int) { prefs.contextSize = v; ggufEngine.close(); _ui.update { it.copy(contextSize = prefs.contextSize) } }

@@ -369,6 +369,10 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                         LinearProgressIndicator(progress = { ui.illustrateProgress }, Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)))
                         Spacer(Modifier.width(8.dp))
                         Text("${(ui.illustrateProgress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                        Spacer(Modifier.width(4.dp))
+                        TextButton(onClick = vm::stopPictures) {
+                            Icon(Icons.Default.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Stop")
+                        }
                     }
                 }
                 ui.busy?.let { b ->
@@ -801,7 +805,7 @@ private fun SettingsPage.subtitle(ui: UiState): String = when (this) {
         else -> "Voice model not downloaded"
     }
     SettingsPage.PICTURES -> if (ui.pictureModelsReady) "Ready • ${ui.picturesPerStory} per scene" +
-        (if (ui.autoIllustrate) " • automatic" else "") else "Picture AI not downloaded"
+        "" else "Picture AI not downloaded"
     SettingsPage.SAFETY -> (if (ui.adultFilterOn) "18+ blocked" else "18+ allowed") + if (ui.hasPin) " • PIN lock on" else " • no lock"
     SettingsPage.LOOK -> "Text ${(ui.fontScale * 100).toInt()}% • " + when (ui.theme) { "light" -> "Light"; "dark" -> "Dark"; else -> "Phone setting" }
     SettingsPage.BACKUP -> "Save or restore all stories and pictures"
@@ -986,11 +990,10 @@ private fun SettingsPageContent(page: SettingsPage, ui: UiState, vm: AppViewMode
                         }
                         Hint("Auto picks a style that fits each story's mood, for example dark for horror or soft for romance.")
                     }
-                    if (ui.pictureModelsReady) SettingsCard("When to draw") {
-                        SettingRow("Automatic pictures", "Draw pictures after every scene", ui.autoIllustrate, vm::setAutoIllustrate)
+                    if (ui.pictureModelsReady) SettingsCard("Pictures per scene") {
                         Text("Pictures per scene: ${ui.picturesPerStory}")
                         Slider(value = ui.picturesPerStory.toFloat(), onValueChange = { vm.setPicturesPerStory(it.toInt()) }, valueRange = 1f..4f, steps = 2)
-                        Hint("Each picture takes 1–3 minutes. Pictures pause when the phone is hot or the battery is low.")
+                        Hint("Pictures are drawn only when you tap “Add pictures” or ask for one. Each takes 1–3 minutes, and you can stop it any time. Pictures pause when the phone is hot or the battery is low.")
                     }
                 }
                 SettingsPage.SAFETY -> {

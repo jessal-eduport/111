@@ -109,6 +109,11 @@ class Illustrator(private val context: Context, scope: CoroutineScope) {
         file.absolutePath
     }
 
+    /** Stops the picture being drawn right now. */
+    fun cancel() {
+        runCatching { edge.image.cancelGeneration() }
+    }
+
     fun close() {
         runCatching { edge.close() }
     }

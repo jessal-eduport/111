@@ -33,7 +33,7 @@ class Prefs(context: Context) {
 
     /** Automatically add pictures in between the story after it is written. */
     var autoIllustrate: Boolean
-        get() = sp.getBoolean("auto_illustrate", true)
+        get() = false   // automatic pictures were removed at the user's request
         set(v) = sp.edit().putBoolean("auto_illustrate", v).apply()
 
     var picturesPerStory: Int
