@@ -1,5 +1,11 @@
 # StoryLoom changelog
 
+## v2.9.0
+- **Picture style**: choose Auto (matches the story's mood), Realistic, Cartoon, Anime, Watercolor, Storybook, Comic, Oil painting, Pencil sketch, 3D or Pixel art (Settings › Pictures).
+- **See the drawing progress**: “Drawing picture 1 of 2 • step 3 of 4 • 25s” with a progress bar and percentage.
+
+Update description: StoryLoom 2.9.0 adds picture styles and shows step-by-step drawing progress.
+
 ## v2.8.1
 **Stability update after a full code review.**
 - **Empty chats and stories are removed** automatically when you leave them without writing anything.

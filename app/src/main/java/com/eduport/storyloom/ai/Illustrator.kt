@@ -83,17 +83,28 @@ class Illustrator(private val context: Context, scope: CoroutineScope) {
      * Generates one picture in the given mood/style (worked out from the story itself, e.g. dark
      * horror vs warm romance) and saves it as a JPEG. Returns the file path.
      */
-    suspend fun illustrate(prompt: String, style: String, storyId: String): String = withContext(Dispatchers.IO) {
+    suspend fun illustrate(
+        prompt: String, style: String, storyId: String,
+        onStep: (step: Int, total: Int) -> Unit = { _, _ -> },
+    ): String = withContext(Dispatchers.IO) {
         val request = Flux2Klein.bonsaiImageRequest(
             prompt = "$prompt. Style: $style, detailed illustration",
             width = 512,
             height = 512,
             steps = 4,
         )
-        val bitmap: Bitmap = edge.image.generate(request)
+        // Stream the drawing so each step can be shown on screen.
+        var bitmap: Bitmap? = null
+        edge.image.generateStream(request).collect { ev ->
+            when (ev) {
+                is io.aatricks.llmedge.image.GenerationStreamEvent.Progress -> onStep(ev.update.current, ev.update.total)
+                is io.aatricks.llmedge.image.GenerationStreamEvent.Completed -> bitmap = ev.frames.firstOrNull()
+            }
+        }
+        val bmp = bitmap ?: error("The picture AI returned no picture")
         val dir = File(context.filesDir, "images/$storyId").apply { mkdirs() }
         val file = File(dir, "img_${System.currentTimeMillis()}.jpg")
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        FileOutputStream(file).use { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         file.absolutePath
     }
 

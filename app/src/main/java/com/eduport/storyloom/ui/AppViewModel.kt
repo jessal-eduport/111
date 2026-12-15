@@ -48,6 +48,21 @@ data class PictureDownload(val running: Boolean = false, val progress: Float = 0
 
 data class ModelRow(val info: ModelInfo, val state: ModelDownloader.State)
 
+/** Picture styles to choose from (name to prompt words). "Auto" = match the story's mood. */
+val PICTURE_STYLES = listOf(
+    "Auto" to "",
+    "Realistic" to "realistic photo, natural light, high detail",
+    "Cartoon" to "colourful cartoon illustration, clean lines",
+    "Anime" to "anime style, cel shading, expressive characters",
+    "Watercolor" to "soft watercolor painting, gentle colours, paper texture",
+    "Storybook" to "children's storybook illustration, warm and friendly",
+    "Comic" to "comic book style, bold ink outlines, flat colours",
+    "Oil painting" to "classic oil painting, rich brush strokes",
+    "Pencil sketch" to "pencil sketch, black and white, hand-drawn shading",
+    "3D" to "3D render, soft lighting, Pixar-like",
+    "Pixel art" to "pixel art, retro 16-bit game style",
+)
+
 /** Story setup filled in by the AI from a spoken or typed description. [n] changes each time. */
 data class SetupDraft(
     val n: Int,
@@ -109,6 +124,7 @@ data class UiState(
     val crashNotice: String? = null,          // shown once after the AI crashed the app
     val lastCrash: String = "",
     val knowledge: List<KnowledgeItem> = emptyList(),
+    val pictureStyle: String = "Auto",
     val showPhoneCheck: Boolean = false,      // first-run "your phone" card
     val locked: Boolean = false,
     val toast: String? = null,
@@ -172,6 +188,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             threads = prefs.threads,
             simpleEnglish = prefs.simpleEnglish,
             storyLanguage = prefs.storyLanguage,
+            pictureStyle = prefs.pictureStyle,
             fontScale = prefs.fontScale,
             theme = prefs.theme,
             hasPin = prefs.pinHash.isNotEmpty(),
@@ -625,8 +642,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 "${it.name}: ${it.details.ifBlank { it.nature }}" } ?: "") +
                         "\n\nSTORY:\n${msg.text.take(6000)}"
                 ) }.lines().map { it.trim() }.filter { it.isNotEmpty() }
-                val style = reply.firstOrNull { it.startsWith("STYLE:", ignoreCase = true) }
+                val autoStyle = reply.firstOrNull { it.startsWith("STYLE:", ignoreCase = true) }
                     ?.substringAfter(":")?.trim().orEmpty().ifBlank { "storybook illustration, vibrant colours" }
+                val chosen = PICTURE_STYLES.firstOrNull { it.first == prefs.pictureStyle }?.second
+                val style = if (chosen.isNullOrBlank()) autoStyle else "$chosen, mood: $autoStyle"
                 val scenes = reply.filterNot { it.startsWith("STYLE:", ignoreCase = true) }
                     .map { it.trimStart('-', '*', '•', ' ').replace(Regex("^\\d+[.)]\\s*"), "") }
                     .filter { it.length > 8 }.take(count)
@@ -640,7 +659,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         engine.close()
                     }
                     _ui.update { it.copy(illustrating = "Drawing picture ${i + 1} of ${scenes.size}… (about 1–3 min)", illustrateProgress = i.toFloat() / scenes.size) }
-                    val path = ill.illustrate(scene, style, storyId)
+                    val started = System.currentTimeMillis()
+                    val path = ill.illustrate(scene, style, storyId) { step, total ->
+                        val secs = (System.currentTimeMillis() - started) / 1000
+                        val part = if (total > 0) step.toFloat() / total else 0f
+                        _ui.update { it.copy(
+                            illustrating = "Drawing picture ${i + 1} of ${scenes.size} • step $step of $total • ${secs}s",
+                            illustrateProgress = (i + part) / scenes.size) }
+                    }
                     val after = ((i + 1) * paragraphs.size / (scenes.size + 1)).coerceIn(0, maxOf(0, paragraphs.size - 1))
                     added += Illustration(path, after, scene)
                     // Save after each picture so it appears straight away.
@@ -1126,6 +1152,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- Settings: language, look, lock ----------
 
     fun setStoryLanguage(v: String) { prefs.storyLanguage = v; engine.resetConversation(); _ui.update { it.copy(storyLanguage = v) } }
+    fun setPictureStyle(v: String) { prefs.pictureStyle = v; _ui.update { it.copy(pictureStyle = v) } }
     fun setFontScale(v: Float) { prefs.fontScale = v; _ui.update { it.copy(fontScale = prefs.fontScale) } }
     fun setTheme(v: String) { prefs.theme = v; _ui.update { it.copy(theme = v) } }
 

@@ -365,7 +365,11 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                     }
                 }
                 if (ui.illustrating != null) {
-                    LinearProgressIndicator(progress = { ui.illustrateProgress }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LinearProgressIndicator(progress = { ui.illustrateProgress }, Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)))
+                        Spacer(Modifier.width(8.dp))
+                        Text("${(ui.illustrateProgress * 100).toInt()}%", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
                 ui.busy?.let { b ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -952,6 +956,15 @@ private fun SettingsPageContent(page: SettingsPage, ui: UiState, vm: AppViewMode
                 }
                 SettingsPage.PICTURES -> {
                     PictureModelsCard(ui, vm, "Picture AI (~3.7 GB)")
+                    SettingsCard("Picture style") {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PICTURE_STYLES.forEach { (name, _) ->
+                                FilterChip(selected = ui.pictureStyle == name, onClick = { vm.setPictureStyle(name) },
+                                    label = { Text(if (name == "Auto") "Auto (matches the story)" else name) })
+                            }
+                        }
+                        Hint("Auto picks a style that fits each story's mood, for example dark for horror or soft for romance.")
+                    }
                     if (ui.pictureModelsReady) SettingsCard("When to draw") {
                         SettingRow("Automatic pictures", "Draw pictures after every scene", ui.autoIllustrate, vm::setAutoIllustrate)
                         Text("Pictures per scene: ${ui.picturesPerStory}")

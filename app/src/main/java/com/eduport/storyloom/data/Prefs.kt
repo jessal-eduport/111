@@ -67,6 +67,11 @@ class Prefs(context: Context) {
         get() = sp.getString("custom_models", "[]") ?: "[]"
         set(v) = sp.edit().putString("custom_models", v).apply()
 
+    /** Picture style; "Auto" lets the AI match the story's mood. */
+    var pictureStyle: String
+        get() = sp.getString("picture_style", "Auto") ?: "Auto"
+        set(v) = sp.edit().putString("picture_style", v).apply()
+
     /** Language the stories are written in. */
     var storyLanguage: String
         get() = sp.getString("story_language2", com.eduport.storyloom.safety.ContentFilter.AUTO_LANGUAGE)
