@@ -15,6 +15,8 @@ import com.eduport.storyloom.ai.GgufEngine
 import com.eduport.storyloom.ai.Illustrator
 import com.eduport.storyloom.ai.ModelDownloader
 import com.eduport.storyloom.ai.StoryEngine
+import com.eduport.storyloom.ai.PhoneCheck
+import com.eduport.storyloom.ai.PhoneReport
 import com.eduport.storyloom.ai.UpdateInfo
 import com.eduport.storyloom.ai.Updater
 import com.eduport.storyloom.ai.VoiceInput
@@ -100,6 +102,8 @@ data class UiState(
     val updateProgress: Float? = null,     // download progress; 1f = ready to install
     val updateDetail: String = "",
     val checkingUpdate: Boolean = false,
+    val phone: PhoneReport? = null,
+    val showPhoneCheck: Boolean = false,      // first-run "your phone" card
     val locked: Boolean = false,
     val toast: String? = null,
 ) {
@@ -179,6 +183,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 delay(if (rows.any { it.state is ModelDownloader.State.Downloading } || v is ModelDownloader.State.Downloading ||
                         (up != null && up < 1f)) 1000 else 3000)
             }
+        }
+        // Check what this phone can handle; show the suggestion once after installing.
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { PhoneCheck.run(getApplication()) }.getOrNull() }
+            val first = !getApplication<Application>().getSharedPreferences("storyloom", 0).getBoolean("phone_check_seen", false)
+            _ui.update { it.copy(phone = r, showPhoneCheck = r != null && first) }
         }
         // Look for a newer version (at most every 6 hours, silently).
         if (System.currentTimeMillis() - updater.lastCheck > 6 * 3600_000L) checkForUpdate(manual = false)
@@ -900,6 +910,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ?: return@launch
             updateStory(story.id) { it.copy(messages = it.messages + ChatMessage(false, out)) }
         }
+    }
+
+    // ---------- Phone check ----------
+
+    fun recheckPhone() {
+        viewModelScope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { PhoneCheck.run(getApplication()) }.getOrNull() }
+            _ui.update { it.copy(phone = r, showPhoneCheck = r != null) }
+        }
+    }
+
+    /** Applies the suggested memory size and threads, and picks (or starts downloading) the best model. */
+    fun applyPhoneSuggestion() {
+        val r = _ui.value.phone ?: return
+        setContextSize(r.context)
+        setThreads(r.threads)
+        val m = allModels().firstOrNull { it.id == r.bestModelId }
+        if (m != null) {
+            if (ggufDownloader.isReady(m)) useModel(m.id) else {
+                ggufDownloader.start(m)?.let { toast(it) } ?: toast("Downloading ${m.name}. It becomes active when ready.")
+                prefs.activeModelId = m.id
+                liteEngine.close(); ggufEngine.close()
+                _ui.update { it.copy(activeModelId = m.id) }
+            }
+        }
+        dismissPhoneCheck()
+    }
+
+    fun dismissPhoneCheck() {
+        getApplication<Application>().getSharedPreferences("storyloom", 0).edit().putBoolean("phone_check_seen", true).apply()
+        _ui.update { it.copy(showPhoneCheck = false) }
     }
 
     // ---------- In-app updates ----------

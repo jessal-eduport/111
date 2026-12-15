@@ -176,6 +176,7 @@ fun HomeScreen(ui: UiState, vm: AppViewModel, onSettings: () -> Unit, onModels: 
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (ui.modelState !is ModelDownloader.State.Ready) DownloadBanner(ui)
             ui.update?.let { UpdateBanner(ui, vm) }
+            if (ui.showPhoneCheck) Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) { PhoneCheckCard(ui, vm, compact = false, firstRun = true) }
             Box(Modifier.weight(1f)) { Column(Modifier.fillMaxSize()) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
@@ -823,6 +824,7 @@ private fun SettingsPageContent(page: SettingsPage, ui: UiState, vm: AppViewMode
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (page) {
                 SettingsPage.MODELS -> {
+                    PhoneCheckCard(ui, vm, compact = false)
                     SettingsCard("AI model") {
                         val active = ui.models.firstOrNull { it.info.id == ui.activeModelId }?.info
                         Text("In use: ${active?.name ?: "-"}", style = MaterialTheme.typography.titleSmall)
@@ -1061,6 +1063,8 @@ fun ModelsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
                     "★ Recommended is the best for stories on this phone.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
+                PhoneCheckCard(ui, vm, compact = true)
+                Spacer(Modifier.height(8.dp))
                 OutlinedButton(onClick = { importer.launch(arrayOf("*/*")) }, enabled = ui.busy == null) {
                     Icon(Icons.Default.FileOpen, null); Spacer(Modifier.width(6.dp)); Text("Import a model file from this phone")
                 }
@@ -1092,6 +1096,12 @@ fun ModelsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
                         }
                         Text(listOf(if (m.sizeMb > 0) "%.1f GB".format(m.sizeMb / 1024.0) else "", m.note)
                             .filter { it.isNotBlank() }.joinToString("  •  "), style = MaterialTheme.typography.bodySmall)
+                        ui.phone?.let { ph ->
+                            if (!ph.fits(m.sizeMb)) Text("⚠ May be too big for this phone's memory (${ph.ramGb.toInt()} GB)",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            else if (m.id == ph.bestModelId) Text("✓ Best fit for this phone",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
                         when (val s = row.state) {
                             is ModelDownloader.State.Downloading -> {
                                 LinearProgressIndicator(progress = { s.progress }, Modifier.fillMaxWidth())
@@ -1327,5 +1337,37 @@ fun UpdateBanner(ui: UiState, vm: AppViewModel) {
             text = { Text(u.notes.replace("**", ""), Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton(onClick = { notes = false }) { Text("OK") } },
         )
+    }
+}
+
+// ======================= Phone check =======================
+
+@Composable
+fun PhoneCheckCard(ui: UiState, vm: AppViewModel, compact: Boolean, firstRun: Boolean = false) {
+    val r = ui.phone
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.PhoneAndroid, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Spacer(Modifier.width(8.dp))
+                Text(if (firstRun) "I checked your phone" else "Your phone", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (firstRun) IconButton(onClick = vm::dismissPhoneCheck) { Icon(Icons.Default.Close, "Close") }
+            }
+            if (r == null) { Text("Checking…"); return@Column }
+            Text("${r.ramGb.toInt()} GB memory (RAM) • ${r.cores} cores (${r.fastCores} fast) • %.0f GB free".format(r.freeGb) +
+                if (r.chip.isNotBlank()) " • ${r.chip}" else "", style = MaterialTheme.typography.bodyMedium)
+            Text("Best for you: ${r.bestModelName} • memory ${r.context} • ${r.threads} threads",
+                style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            if (!compact) r.notes.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+            val applied = ui.activeModelId == r.bestModelId && ui.contextSize == r.context && ui.threads == r.threads
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (applied) Text("✓ You're using the best settings", style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.align(Alignment.CenterVertically))
+                else Button(onClick = vm::applyPhoneSuggestion) { Text("Apply best settings") }
+                if (!firstRun) TextButton(onClick = vm::recheckPhone) { Text("Check again") }
+                else if (!applied) TextButton(onClick = vm::dismissPhoneCheck) { Text("Not now") }
+            }
+        }
     }
 }

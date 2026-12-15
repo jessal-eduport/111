@@ -1,5 +1,12 @@
 # StoryLoom changelog
 
+## v2.7.0
+- **Phone check**: after installing, StoryLoom checks your phone (memory, processor cores, free storage, chip) and suggests the best model, memory size and threads. One tap on **Apply best settings** sets everything up (and starts the download if needed).
+- The AI models screen marks **✓ Best fit for this phone** and warns when a model may be **too big** for the phone's memory.
+- Phone check is also in Settings › AI model & speed, with **Check again**.
+
+Update description: StoryLoom 2.7.0 checks your phone and suggests the best model and speed settings.
+
 ## v2.6.0
 - **Much simpler words**: the AI is now told to write like it's telling the story to a friend, with short sentences, a list of fancy words it must never use, and a plain example to copy. Creativity starts a little lower (0.75) to keep it plain.
 - **"Simpler words" button** under the story and in each scene's ⋯ menu: rewrites the scene in plain everyday language.
