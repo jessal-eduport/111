@@ -1259,10 +1259,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         t to body
                     }
                 }
-                if (text.length < 300) error("this page only shows its text inside a browser")
-                saveKnowledge(listOf(KnowledgeItem(kind = KnowledgeItem.KIND_NOTE, title = title.ifBlank { "From a link" }.take(80),
-                    text = text.take(60_000))) + _ui.value.knowledge)
-                toast("Saved “${title.ifBlank { "the page" }.take(40)}”. You can open it to tidy it up.")
+                var finalTitle = title; var finalText = text
+                if (finalText.length < 300) {
+                    // Page builds its text with JavaScript (Grok, ChatGPT, Gemini shares): read it like a browser.
+                    _ui.update { it.copy(busy = "Opening the link like a browser… (up to 45 s)") }
+                    val (t2, x2) = com.eduport.storyloom.ai.NetUse.start("Reading a link for Teach the AI").let {
+                        try { com.eduport.storyloom.ai.PageReader.readRendered(getApplication(), u) }
+                        finally { com.eduport.storyloom.ai.NetUse.end("Reading a link for Teach the AI") }
+                    }
+                    finalTitle = t2.ifBlank { title }; finalText = x2.trim()
+                }
+                if (finalText.length < 200) error("the page showed no chat text; it may need a login")
+                saveKnowledge(listOf(KnowledgeItem(kind = KnowledgeItem.KIND_NOTE, title = finalTitle.ifBlank { "From a link" }.take(80),
+                    text = finalText.take(60_000))) + _ui.value.knowledge)
+                toast("Saved “${finalTitle.ifBlank { "the page" }.take(40)}”. You can open it to tidy it up.")
             } catch (t: Throwable) {
                 toast("Couldn't read that link (${t.message}). Open it, copy the chat text and paste it with “Note” or “Story” instead.")
             } finally {

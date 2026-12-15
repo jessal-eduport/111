@@ -1517,6 +1517,7 @@ private fun TeachPage(ui: UiState, vm: AppViewModel) {
     var adding by remember { mutableStateOf<String?>(null) }   // kind being added
     var editing by remember { mutableStateOf<com.eduport.storyloom.data.KnowledgeItem?>(null) }
     var filter by remember { mutableStateOf("all") }
+    val linkOpenState = remember { mutableStateOf(false) }
     val importStory = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importKnowledge(it, K.KIND_STORY) } }
     val importFacts = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importKnowledge(it, K.KIND_FACT) } }
 
@@ -1525,20 +1526,26 @@ private fun TeachPage(ui: UiState, vm: AppViewModel) {
             "so you can add as many as you like. Stories you add teach it your style.", style = MaterialTheme.typography.bodySmall)
         Hint("Example fact: “Laterite stone: one block weighs about 40 kg. Workers carry it on their head at construction sites.”")
         Hint("You can also say in hands-free mode: “remember that …”.")
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { adding = K.KIND_FACT }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("Fact") }
-            Button(onClick = { adding = K.KIND_STORY }) { Icon(Icons.Default.MenuBook, null); Spacer(Modifier.width(4.dp)); Text("Story") }
-            OutlinedButton(onClick = { adding = K.KIND_NOTE }) { Text("Note") }
+        // All ways to teach, as one clear list.
+        @Composable
+        fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+            OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth(), enabled = ui.busy == null) {
+                Icon(icon, null); Spacer(Modifier.width(8.dp)); Text(label, Modifier.weight(1f))
+            }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { importStory.launch(arrayOf("text/*")) }) { Icon(Icons.Default.FileOpen, null); Spacer(Modifier.width(4.dp)); Text("Import story (.txt)") }
-            TextButton(onClick = { importFacts.launch(arrayOf("text/*")) }) { Text("Import facts (.txt, one per line)") }
+        Action(Icons.Default.Lightbulb, "Add a fact") { adding = K.KIND_FACT }
+        Action(Icons.Default.MenuBook, "Add a story (write or paste)") { adding = K.KIND_STORY }
+        Action(Icons.Default.StickyNote2, "Add a note") { adding = K.KIND_NOTE }
+        Action(Icons.Default.Link, "Learn from a link (Grok, ChatGPT, Gemini…)") { linkOpenState.value = true }
+        Action(Icons.Default.FileOpen, "Import a story file (.txt)") { importStory.launch(arrayOf("text/*")) }
+        Action(Icons.Default.FileOpen, "Import facts file (.txt, one per line)") { importFacts.launch(arrayOf("text/*")) }
+        var linkOpen by linkOpenState
+        ui.busy?.let {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall)
+            }
         }
-        var linkOpen by remember { mutableStateOf(false) }
-        OutlinedButton(onClick = { linkOpen = true }, enabled = ui.busy == null) {
-            Icon(Icons.Default.Link, null); Spacer(Modifier.width(4.dp)); Text("Learn from a link (ChatGPT, Gemini, Grok…)")
-        }
-        ui.busy?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         if (linkOpen) {
             var link by remember { mutableStateOf("") }
             AlertDialog(
@@ -1548,8 +1555,8 @@ private fun TeachPage(ui: UiState, vm: AppViewModel) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(link, { link = it }, label = { Text("Shared chat or page link") }, singleLine = true,
                             modifier = Modifier.fillMaxWidth())
-                        Hint("Uses the internet once to read the page. Some share pages only show their text in a browser; " +
-                            "if it doesn't work, open the link, copy the chat and paste it as a Note or Story.")
+                        Hint("Uses the internet once. StoryLoom opens the page like a browser and copies the chat text " +
+                            "(takes up to 45 s). If the page needs a login, open it, copy the chat and paste it as a Story or Note.")
                     }
                 },
                 confirmButton = { TextButton(onClick = { vm.importKnowledgeLink(link); linkOpen = false }, enabled = link.isNotBlank()) { Text("Read it") } },

@@ -1,5 +1,11 @@
 # StoryLoom changelog
 
+## v3.3.2
+- **Links from Grok, ChatGPT and Gemini now work**: those share pages only show their text inside a browser, so StoryLoom now opens the link in a hidden browser, waits for the chat to load and copies the text (up to 45 seconds).
+- **Teach the AI buttons as one clear list**: Add a fact, Add a story, Add a note, Learn from a link, Import a story file, Import facts file.
+
+Update description: StoryLoom 3.3.2 reads Grok, ChatGPT and Gemini share links and shows all Teach the AI options as a clear list.
+
 ## v3.3.1
 - Teach the AI: paste a link (ChatGPT, Gemini, Grok share link or any page) straight into the Story, Fact or Note box and StoryLoom reads the page for you.
 
