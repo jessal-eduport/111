@@ -24,7 +24,20 @@ data class Story(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val messages: List<ChatMessage> = emptyList(),
+    /** "story" = scene-by-scene story, "chat" = general assistant. Older stories load as "story". */
+    val mode: String = MODE_STORY,
+    /** Short running summary of older scenes, so long stories stay consistent. */
+    val summary: String = "",
+    /** How many messages the summary covers. */
+    val summaryUpTo: Int = 0,
 ) {
+    val isChat: Boolean get() = mode == MODE_CHAT
+
+    companion object {
+        const val MODE_STORY = "story"
+        const val MODE_CHAT = "chat"
+    }
+
     val preview: String
         get() = messages.lastOrNull { !it.fromUser && !it.blocked }?.text?.take(120)
             ?: messages.firstOrNull()?.text?.take(120) ?: "Empty story"
@@ -54,6 +67,7 @@ class StoryRepository(context: Context) {
     private fun toJson(s: Story) = JSONObject().apply {
         put("id", s.id); put("title", s.title); put("pinned", s.pinned)
         put("createdAt", s.createdAt); put("updatedAt", s.updatedAt)
+        put("mode", s.mode); put("summary", s.summary); put("summaryUpTo", s.summaryUpTo)
         put("messages", JSONArray().apply {
             s.messages.forEach { m ->
                 put(JSONObject().apply {
@@ -93,6 +107,9 @@ class StoryRepository(context: Context) {
             createdAt = o.optLong("createdAt"),
             updatedAt = o.optLong("updatedAt"),
             messages = msgs,
+            mode = o.optString("mode", Story.MODE_STORY),
+            summary = o.optString("summary", ""),
+            summaryUpTo = o.optInt("summaryUpTo", 0),
         )
     }
 }

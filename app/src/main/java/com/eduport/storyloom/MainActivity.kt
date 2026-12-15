@@ -24,6 +24,7 @@ import com.eduport.storyloom.ai.ModelDownloader
 import com.eduport.storyloom.ui.AppViewModel
 import com.eduport.storyloom.ui.ChatScreen
 import com.eduport.storyloom.ui.HomeScreen
+import com.eduport.storyloom.ui.ModelsScreen
 import com.eduport.storyloom.ui.SettingsScreen
 import com.eduport.storyloom.ui.SetupScreen
 
@@ -54,6 +55,7 @@ fun StoryLoomTheme(content: @Composable () -> Unit) {
 private fun Root(vm: AppViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
+    var showModels by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
     LaunchedEffect(ui.toast) {
@@ -63,15 +65,19 @@ private fun Root(vm: AppViewModel) {
     val needsSetup = ui.modelState !is ModelDownloader.State.Ready && !ui.skippedSetup
 
     when {
+        showModels -> {
+            BackHandler { showModels = false }
+            ModelsScreen(ui, vm, onBack = { showModels = false })
+        }
         showSettings -> {
             BackHandler { showSettings = false }
-            SettingsScreen(ui, vm, onBack = { showSettings = false })
+            SettingsScreen(ui, vm, onBack = { showSettings = false }, onModels = { showModels = true })
         }
-        needsSetup -> SetupScreen(ui, vm)
+        needsSetup -> SetupScreen(ui, vm, onModels = { showModels = true })
         ui.openStory != null -> {
             BackHandler { vm.openStory(null) }
             ChatScreen(ui, vm, onBack = { vm.openStory(null) }, onSettings = { showSettings = true })
         }
-        else -> HomeScreen(ui, vm, onSettings = { showSettings = true })
+        else -> HomeScreen(ui, vm, onSettings = { showSettings = true }, onModels = { showModels = true })
     }
 }

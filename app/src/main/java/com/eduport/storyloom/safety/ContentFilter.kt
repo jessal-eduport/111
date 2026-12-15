@@ -62,21 +62,33 @@ object ContentFilter {
         return Result.Allowed
     }
 
-    fun systemInstruction(adultFilterOn: Boolean, words: Int): String {
-        val base = """
-            You are StoryLoom, a creative storyteller. The user gives you a short idea and you
-            elaborate it into a vivid, well-structured story with characters, setting, dialogue and
-            a clear beginning, middle and end. Aim for about $words words unless asked otherwise.
-            Start a new story with a short title on the first line. When the user asks for changes
-            (continue, make it scarier, change the ending, add a character), rewrite or extend the
-            same story. Write only the story, no explanations.
+    fun systemInstruction(
+        adultFilterOn: Boolean,
+        words: Int,
+        chatMode: Boolean = false,
+        simpleEnglish: Boolean = true,
+        summary: String = "",
+    ): String {
+        val base = if (chatMode) """
+            You are StoryLoom, a friendly offline assistant. Answer clearly and helpfully.
+            Never write sexual or romantic content involving anyone under 18, under any circumstances.
+        """.trimIndent() else """
+            You are StoryLoom. We are writing one continuing story together. Each message from the user
+            is the next scenario of the same story. Expand only that scenario into one vivid scene with
+            dialogue and feelings, about $words words. Keep the same characters, names, places and earlier
+            events. Do not end the story; stop at the end of the scene and wait for the next scenario.
+            For the very first scene only, start with a short title on the first line. If the user asks
+            for a change (longer, scarier, rewrite), rewrite the last scene. Write only the story, no
+            explanations.
             Never write sexual or romantic content involving anyone under 18, under any circumstances.
         """.trimIndent()
+        val style = if (simpleEnglish) "\nWrite in simple, everyday English with short sentences. Avoid difficult or fancy words." else ""
         val rating = if (adultFilterOn) {
-            "Keep every story suitable for all ages: no sexual content, no nudity, no graphic gore, no strong profanity."
+            "Keep everything suitable for all ages: no sexual content, no nudity, no graphic gore, no strong profanity."
         } else {
             "The user is an adult. Mature themes are allowed when the user asks for them."
         }
-        return "$base\n$rating"
+        val memory = if (summary.isNotBlank()) "\nThe story so far (summary of earlier scenes): $summary" else ""
+        return "$base$style\n$rating$memory"
     }
 }

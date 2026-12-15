@@ -23,7 +23,7 @@ import java.io.File
  * Wraps Google's LiteRT-LM on-device runtime. One Conversation per story chat, so the AI
  * remembers that story's history ("continue", "make it scarier", ...).
  */
-class StoryEngine(private val context: Context) {
+class StoryEngine(private val context: Context) : ChatEngine {
 
     companion object {
         const val THINKING_PREFIX = "\u0000thinking:"
@@ -34,10 +34,10 @@ class StoryEngine(private val context: Context) {
     private var conversationKey: String? = null
     private val lock = Mutex()
 
-    var backendName: String = "-"
+    override var backendName: String = "-"
         private set
 
-    val isLoaded: Boolean get() = engine != null
+    override val isLoaded: Boolean get() = engine != null
 
     suspend fun load(modelFile: File, preferGpu: Boolean) = withContext(Dispatchers.IO) {
         lock.withLock {
@@ -71,7 +71,7 @@ class StoryEngine(private val context: Context) {
      * [key] identifies the story + settings; when it changes, a fresh conversation is created
      * from the saved [history].
      */
-    fun stream(
+    override fun stream(
         key: String,
         systemInstruction: String,
         history: List<ChatMessage>,
@@ -123,7 +123,7 @@ class StoryEngine(private val context: Context) {
     }
 
     /** One-off prompt in a throwaway conversation (used for illustration scene prompts). */
-    suspend fun oneShot(prompt: String): String = withContext(Dispatchers.IO) {
+    override suspend fun oneShot(prompt: String): String = withContext(Dispatchers.IO) {
         lock.withLock {
             val e = engine ?: error("Story model not loaded")
             val c = e.createConversation(
@@ -141,18 +141,18 @@ class StoryEngine(private val context: Context) {
     }
 
     /** Stops the reply that is being generated right now. */
-    fun cancel() {
+    override fun cancel() {
         runCatching { conversation?.cancelProcess() }
     }
 
     /** Forget the current conversation (story switched, settings changed, or edited). */
-    fun resetConversation() {
+    override fun resetConversation() {
         runCatching { conversation?.close() }
         conversation = null
         conversationKey = null
     }
 
-    fun close() {
+    override fun close() {
         resetConversation()
         runCatching { engine?.close() }
         engine = null

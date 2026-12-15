@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         ndk { abiFilters += setOf("arm64-v8a") }
         versionCode = 3
-        versionName = "1.9.0"
+        versionName = "2.0.0"
     }
 
     // One fixed key for every build (kept in GitHub secrets, never in the repo), so each new APK

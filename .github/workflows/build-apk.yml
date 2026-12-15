@@ -16,6 +16,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
       - name: Read version
         run: |
           V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
@@ -38,7 +39,9 @@ jobs:
         run: |
           chmod +x gradlew
           set -o pipefail
-          ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee build.log
+          # Retry once: Maven Central sometimes answers "429 Too Many Requests".
+          ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee build.log || \
+            { echo "Retrying in 60 s…"; sleep 60; ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee build.log; }
       - name: Rename APK
         run: |
           mkdir -p out

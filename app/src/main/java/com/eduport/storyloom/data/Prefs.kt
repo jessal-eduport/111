@@ -44,6 +44,32 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("use_gpu2", false)
         set(v) = sp.edit().putBoolean("use_gpu2", v).apply()
 
+    /** Which model writes the stories: [ModelCatalog.BUILTIN_ID] or a GGUF model id. */
+    var activeModelId: String
+        get() = sp.getString("active_model", ModelCatalog.BUILTIN_ID) ?: ModelCatalog.BUILTIN_ID
+        set(v) = sp.edit().putString("active_model", v).apply()
+
+    /** Context size for GGUF models. 4096 is fast; very large values make phones crawl. */
+    var contextSize: Int
+        get() = sp.getInt("context_size", 4096)
+        set(v) = sp.edit().putInt("context_size", v.coerceIn(1024, 32768)).apply()
+
+    var threads: Int
+        get() = sp.getInt("threads", 4)
+        set(v) = sp.edit().putInt("threads", v.coerceIn(1, 8)).apply()
+
+    /** Simple, everyday English with short sentences. */
+    var simpleEnglish: Boolean
+        get() = sp.getBoolean("simple_english", true)
+        set(v) = sp.edit().putBoolean("simple_english", v).apply()
+
+    var customModelsJson: String
+        get() = sp.getString("custom_models", "[]") ?: "[]"
+        set(v) = sp.edit().putString("custom_models", v).apply()
+
+    fun downloadIdFor(modelId: String): Long = sp.getLong("dl_$modelId", -1L)
+    fun setDownloadIdFor(modelId: String, id: Long) = sp.edit().putLong("dl_$modelId", id).apply()
+
     companion object {
         // Gemma 4 E2B (Apache-2.0, ~2.6 GB) from the LiteRT community on Hugging Face.
         const val DEFAULT_MODEL_URL =
