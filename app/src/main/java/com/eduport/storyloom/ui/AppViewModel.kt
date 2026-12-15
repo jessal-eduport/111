@@ -98,6 +98,7 @@ data class UiState(
     val hasPin: Boolean = false,
     val update: UpdateInfo? = null,        // newer version found on GitHub
     val updateProgress: Float? = null,     // download progress; 1f = ready to install
+    val updateDetail: String = "",
     val checkingUpdate: Boolean = false,
     val locked: Boolean = false,
     val toast: String? = null,
@@ -173,9 +174,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val rows = withContext(Dispatchers.IO) { allModels().map { ModelRow(it, modelState(it)) } }
                 val s = rows.firstOrNull { it.info.id == prefs.activeModelId }?.state ?: ModelDownloader.State.Missing
                 val v = withContext(Dispatchers.IO) { ggufDownloader.poll(voiceModel) }
-                val up = if (_ui.value.update != null) withContext(Dispatchers.IO) { updater.progress() } else null
-                _ui.update { it.copy(modelState = s, models = rows, voiceModelState = v, updateProgress = up) }
-                delay(if (rows.any { it.state is ModelDownloader.State.Downloading }) 1000 else 3000)
+                val up = _ui.value.update?.let { u -> withContext(Dispatchers.IO) { updater.progress(u) } }
+                _ui.update { it.copy(modelState = s, models = rows, voiceModelState = v, updateProgress = up, updateDetail = updater.detail()) }
+                delay(if (rows.any { it.state is ModelDownloader.State.Downloading } || v is ModelDownloader.State.Downloading ||
+                        (up != null && up < 1f)) 1000 else 3000)
             }
         }
         // Look for a newer version (at most every 6 hours, silently).

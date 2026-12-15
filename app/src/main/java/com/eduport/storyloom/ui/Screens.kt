@@ -85,7 +85,8 @@ fun SetupScreen(ui: UiState, vm: AppViewModel, onModels: () -> Unit) {
                 when (val s = ui.modelState) {
                     is ModelDownloader.State.Downloading -> {
                         LinearProgressIndicator(progress = { s.progress }, Modifier.fillMaxWidth())
-                        Text("${s.downloadedMb} MB of ${if (s.totalMb > 0) "${s.totalMb} MB" else "…"}  •  keeps going in the background")
+                        Text(s.detail.ifEmpty { "${s.downloadedMb} MB of ${s.totalMb} MB" })
+                        Hint("Keeps going in the background")
                     }
                     is ModelDownloader.State.Failed -> {
                         Text(s.reason, color = MaterialTheme.colorScheme.error)
@@ -127,7 +128,8 @@ fun PictureModelsCard(ui: UiState, vm: AppViewModel, title: String = "2. Picture
             ui.pictureModelsReady -> Text("Ready ✓")
             d.running -> {
                 LinearProgressIndicator(progress = { d.progress }, Modifier.fillMaxWidth())
-                Text("${d.label}  ${(d.progress * 100).toInt()}%  (keep the app open)")
+                Text("${(d.progress * 100).toInt()}% • ${d.label}")
+                Hint("Keep the app open while the picture AI downloads")
             }
             else -> {
                 d.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -264,6 +266,7 @@ private fun DownloadBanner(ui: UiState) {
                 is ModelDownloader.State.Downloading -> {
                     Text("Downloading the story AI… ${(s.progress * 100).toInt()}%")
                     LinearProgressIndicator(progress = { s.progress }, Modifier.fillMaxWidth().padding(top = 6.dp))
+                    if (s.detail.isNotEmpty()) Text(s.detail, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                 }
                 is ModelDownloader.State.Failed -> Text("AI model download failed. Tap the chip icon (AI models) to retry.")
                 else -> Text("The AI model isn't downloaded yet. Tap the chip icon (AI models) to download one.")
@@ -876,7 +879,7 @@ private fun SettingsPageContent(page: SettingsPage, ui: UiState, vm: AppViewMode
                         }
                         is ModelDownloader.State.Downloading -> {
                             LinearProgressIndicator(progress = { v.progress }, Modifier.fillMaxWidth())
-                            Text("${v.downloadedMb} of ${v.totalMb} MB")
+                            Text(v.detail.ifEmpty { "${v.downloadedMb} of ${v.totalMb} MB" }, style = MaterialTheme.typography.bodySmall)
                         }
                         is ModelDownloader.State.Failed -> {
                             Text(v.reason, color = MaterialTheme.colorScheme.error)
@@ -1074,7 +1077,7 @@ fun ModelsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
                             is ModelDownloader.State.Downloading -> {
                                 LinearProgressIndicator(progress = { s.progress }, Modifier.fillMaxWidth())
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${s.downloadedMb} of ${if (s.totalMb > 0) s.totalMb else "…"} MB • continues in the background",
+                                    Text(s.detail.ifEmpty { "${s.downloadedMb} of ${s.totalMb} MB" },
                                         style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                     TextButton(onClick = { vm.cancelModelDownload(m.id) }) { Text("Cancel") }
                                 }
@@ -1283,7 +1286,10 @@ fun UpdateBanner(ui: UiState, vm: AppViewModel) {
                 IconButton(onClick = vm::dismissUpdate) { Icon(Icons.Default.Close, "Later") }
             }
             val p = ui.updateProgress
-            if (p != null && p < 1f) LinearProgressIndicator(progress = { p }, Modifier.fillMaxWidth())
+            if (p != null && p < 1f) {
+                LinearProgressIndicator(progress = { p }, Modifier.fillMaxWidth())
+                if (ui.updateDetail.isNotEmpty()) Text(ui.updateDetail, style = MaterialTheme.typography.bodySmall)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
                     p == 1f -> Button(onClick = vm::installUpdate) { Text("Install now") }

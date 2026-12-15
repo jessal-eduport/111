@@ -1,6 +1,5 @@
 package com.eduport.storyloom.ai
 
-import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -25,7 +24,6 @@ data class UpdateInfo(val version: String, val build: Int, val apkUrl: String, v
  */
 class Updater(private val context: Context) {
 
-    private val dm = context.getSystemService(DownloadManager::class.java)
     private val sp = context.getSharedPreferences("updater", Context.MODE_PRIVATE)
     private val file: File get() = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "StoryLoom-update.apk")
 
@@ -59,40 +57,32 @@ class Updater(private val context: Context) {
         null
     }
 
-    fun download(info: UpdateInfo) {
-        cancel()
-        file.delete()
-        val req = DownloadManager.Request(Uri.parse(info.apkUrl))
-            .setTitle("StoryLoom v${info.version}")
-            .setDescription("Downloading update")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationUri(Uri.fromFile(file))
-        sp.edit().putLong("dl_id", dm.enqueue(req)).apply()
-    }
+    /** Which version the downloaded file is, so an old download isn't installed by mistake. */
+    private var fileVersion: String
+        get() = sp.getString("file_version", "") ?: ""
+        set(v) = sp.edit().putString("file_version", v).apply()
 
-    fun cancel() {
-        val id = sp.getLong("dl_id", -1L)
-        if (id >= 0) runCatching { dm.remove(id) }
-        sp.edit().putLong("dl_id", -1L).apply()
+    fun download(info: UpdateInfo) {
+        FileDownloader.cancel(ID)
+        FileDownloader.clearStatus(ID)
+        file.delete()
+        fileVersion = info.version
+        FileDownloader.start(context, ID, "StoryLoom v${info.version}", info.apkUrl, file)
     }
 
     /** Download progress 0..1, 1f when finished, or null when not downloading / failed. */
-    fun progress(): Float? {
-        val id = sp.getLong("dl_id", -1L)
-        if (id < 0) return if (file.exists() && file.length() > 1_000_000) 1f else null
-        dm.query(DownloadManager.Query().setFilterById(id))?.use { c ->
-            if (!c.moveToFirst()) return null
-            val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            val done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-            val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-            return when (status) {
-                DownloadManager.STATUS_SUCCESSFUL -> { sp.edit().putLong("dl_id", -1L).apply(); 1f }
-                DownloadManager.STATUS_FAILED -> { sp.edit().putLong("dl_id", -1L).apply(); null }
-                else -> if (total > 0) (done.toFloat() / total).coerceAtMost(0.99f) else 0f
-            }
-        }
-        return null
+    fun progress(info: UpdateInfo): Float? = when (val st = FileDownloader.status(ID)) {
+        is FileDownloader.Status.Running -> if (st.total > 0) (st.done.toFloat() / st.total).coerceAtMost(0.99f) else 0f
+        FileDownloader.Status.Finished -> 1f
+        is FileDownloader.Status.Failed -> null
+        null -> if (fileVersion == info.version && file.exists() && file.length() > 1_000_000) 1f else null
     }
+
+    /** "45 MB of 152 MB • 3.1 MB/s • 35 s left" while downloading. */
+    fun detail(): String = (FileDownloader.status(ID) as? FileDownloader.Status.Running)?.let { r ->
+        r.waiting ?: "${FileDownloader.mb(r.done)}" + (if (r.total > 0) " of ${FileDownloader.mb(r.total)}" else "") +
+            " • ${FileDownloader.speed(r.bytesPerSec)} • ${FileDownloader.timeLeft(r.done, r.total, r.bytesPerSec)}"
+    } ?: ""
 
     /** Opens Android's installer. First time, Android asks to allow installs from StoryLoom. */
     fun install(): String? {
@@ -112,6 +102,7 @@ class Updater(private val context: Context) {
 
     companion object {
         const val REPO = "jessal-eduport/111"
+        private const val ID = "app-update"
 
         /** "2.10.0" > "2.9.1". */
         fun isNewer(a: String, b: String): Boolean {

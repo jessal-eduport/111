@@ -33,16 +33,46 @@ class Illustrator(private val context: Context, scope: CoroutineScope) {
 
     val modelsReady: Boolean get() = readyMarker.exists()
 
-    /** Downloads the three picture-model files (~3.7 GB total). [onProgress] gets 0..1. */
+    /**
+     * Downloads the three picture-model files (~3.7 GB total). [onProgress] gets 0..1 and a label
+     * with speed and time left. Retries by itself when the connection times out or drops.
+     */
     suspend fun download(onProgress: (Float, String) -> Unit) = withContext(Dispatchers.IO) {
         val specs = modelSpecs
         specs.forEachIndexed { i, spec ->
-            val label = "Picture model ${i + 1} of ${specs.size}"
-            onProgress(i.toFloat() / specs.size, label)
-            edge.models.prefetch(spec) { ev ->
-                val total = ev.totalBytes ?: 0L
-                val part = if (total > 0) ev.downloadedBytes.toFloat() / total else 0f
-                onProgress((i + part) / specs.size, label)
+            val name = "Picture model ${i + 1} of ${specs.size}"
+            var attempt = 0
+            while (true) {
+                try {
+                    onProgress(i.toFloat() / specs.size, "$name • starting…")
+                    var t0 = System.nanoTime(); var b0 = -1L; var speed = 0L
+                    edge.models.prefetch(spec) { ev ->
+                        val total = ev.totalBytes ?: 0L
+                        val done = ev.downloadedBytes
+                        val now = System.nanoTime()
+                        if (b0 < 0) { b0 = done; t0 = now }
+                        else if (now - t0 >= 1_000_000_000L) {
+                            val s = (done - b0) * 1_000_000_000L / (now - t0)
+                            speed = if (speed == 0L) s else (speed * 2 + s) / 3
+                            b0 = done; t0 = now
+                        }
+                        val part = if (total > 0) done.toFloat() / total else 0f
+                        onProgress((i + part) / specs.size,
+                            "$name • ${FileDownloader.mb(done)}" + (if (total > 0) " of ${FileDownloader.mb(total)}" else "") +
+                                " • ${FileDownloader.speed(speed)} • ${FileDownloader.timeLeft(done, total, speed)}")
+                    }
+                    break
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    attempt++
+                    if (attempt > 15) throw Exception("Download keeps failing (${e.message}). Check the internet and try again.")
+                    val wait = minOf(60, 5 * attempt)
+                    for (s in wait downTo 1) {
+                        onProgress(i.toFloat() / specs.size, "$name • connection problem, trying again in $s s…")
+                        kotlinx.coroutines.delay(1000)
+                    }
+                }
             }
         }
         readyMarker.writeText("ok")

@@ -1,5 +1,14 @@
 # StoryLoom changelog
 
+## v2.5.0
+- **StoryLoom downloads models itself** now, instead of the phone's Downloads app. This fixes "Waiting for network" on Xiaomi / Poco phones.
+- **Speed and time left** on every download, for example "1.20 GB of 2.60 GB • 5.2 MB/s • 4 min 10 s left", plus a progress notification.
+- Downloads **carry on in the background**, **resume** where they stopped, and **retry by themselves** when the internet drops ("trying again in 10 s").
+- **Picture AI download** no longer stops with "connection timeout": it retries by itself and also shows speed and time left.
+- App updates use the same downloader.
+
+Update description: StoryLoom 2.5.0 downloads models itself (fixes "Waiting for network"), shows speed and time left, and retries automatically.
+
 ## v2.4.0
 - **Updates inside the app**: StoryLoom checks for new versions by itself. When there is one, a card on the home screen says "Update available", with What's new, Update and Install now. You can also check any time in Settings › About. Stories, settings and AI models are kept.
 - The first time you install an update, Android asks you to allow StoryLoom to install apps. Allow it once.
