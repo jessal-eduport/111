@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -122,7 +124,7 @@ private fun Root(vm: AppViewModel) {
     }
     // The lock covers the screens instead of replacing them, so file pickers and typed text survive it.
     androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().weight(1f)
-        .then(if (ui.netUse.isNotEmpty()) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier)) {
+        .then(if (ui.netUse.isNotEmpty()) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
     when {
         showLibrary -> {
             BackHandler { showLibrary = false }
