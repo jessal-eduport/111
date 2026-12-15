@@ -97,6 +97,9 @@ object FileDownloader {
                 break
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: java.net.MalformedURLException) {
+                t.status = Status.Failed("This model has no download link. Import the file again.")
+                break
             } catch (e: FatalDownloadError) {
                 t.status = Status.Failed(e.message ?: "Download failed")
                 break

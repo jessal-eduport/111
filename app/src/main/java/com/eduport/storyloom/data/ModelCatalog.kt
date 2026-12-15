@@ -14,6 +14,8 @@ data class ModelInfo(
     val sizeMb: Int,
     val note: String,
     val custom: Boolean = false,
+    /** Short label shown on the Models screen, e.g. "Recommended". */
+    val badge: String = "",
 ) {
     val isBuiltin: Boolean get() = id == ModelCatalog.BUILTIN_ID
 }
@@ -26,13 +28,13 @@ object ModelCatalog {
     /** Ungated mirrors, so no Hugging Face login is needed. */
     val builtIn: List<ModelInfo> = listOf(
         ModelInfo(BUILTIN_ID, "Gemma 4 E2B (built-in)", Prefs.DEFAULT_MODEL_URL, 2600,
-            "The original StoryLoom model. Good stories, can use the GPU."),
+            "The original StoryLoom model. Good stories, can use the GPU.", badge = "Built-in"),
         ModelInfo("gemma3-4b-qat", "Gemma 3 4B",
             "$HF/lmstudio-community/gemma-3-4B-it-qat-GGUF/resolve/main/gemma-3-4B-it-QAT-Q4_0.gguf", 2370,
-            "Best writing quality. Same model you used in PocketPal."),
+            "Best writing quality. Same model you used in PocketPal.", badge = "Recommended"),
         ModelInfo("gemma3-1b-qat", "Gemma 3 1B",
             "$HF/lmstudio-community/gemma-3-1B-it-qat-GGUF/resolve/main/gemma-3-1B-it-QAT-Q4_0.gguf", 720,
-            "Very fast, simpler writing. Good for quick chat."),
+            "Very fast, simpler writing. Good for quick chat.", badge = "Fastest"),
         ModelInfo("llama32-3b", "Llama 3.2 3B",
             "$HF/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf", 2020,
             "Fast and friendly. Llama 3.2 Community Licence."),
@@ -54,7 +56,7 @@ object ModelCatalog {
 
     fun customToJson(list: List<ModelInfo>): String = JSONArray().apply {
         list.forEach { m ->
-            put(JSONObject().apply { put("id", m.id); put("name", m.name); put("url", m.url); put("size", m.sizeMb) })
+            put(JSONObject().apply { put("id", m.id); put("name", m.name); put("url", m.url); put("size", m.sizeMb); put("note", m.note) })
         }
     }.toString()
 
@@ -63,7 +65,7 @@ object ModelCatalog {
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             ModelInfo(o.getString("id"), o.getString("name"), o.getString("url"), o.optInt("size"),
-                "Added by you", custom = true)
+                o.optString("note", "Added by you"), custom = true)
         }
     }.getOrDefault(emptyList())
 }

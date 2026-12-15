@@ -28,7 +28,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("length", v.name).apply()
 
     var creativity: Float
-        get() = sp.getFloat("creativity", 0.9f)
+        get() = sp.getFloat("creativity", 0.75f)
         set(v) = sp.edit().putFloat("creativity", v).apply()
 
     /** Automatically add pictures in between the story after it is written. */

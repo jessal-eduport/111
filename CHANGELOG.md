@@ -1,5 +1,13 @@
 # StoryLoom changelog
 
+## v2.6.0
+- **Much simpler words**: the AI is now told to write like it's telling the story to a friend, with short sentences, a list of fancy words it must never use, and a plain example to copy. Creativity starts a little lower (0.75) to keep it plain.
+- **"Simpler words" button** under the story and in each scene's ⋯ menu: rewrites the scene in plain everyday language.
+- **★ Recommended** badge on the best model for this phone (Gemma 3 4B), plus "Built-in" and "Fastest" labels.
+- **Import a model file** you already have on the phone (.gguf or .litertlm) from the AI models screen.
+
+Update description: StoryLoom 2.6.0 writes in much simpler words, adds a Simpler words button, marks the recommended model, and can import model files from the phone.
+
 ## v2.5.0
 - **StoryLoom downloads models itself** now, instead of the phone's Downloads app. This fixes "Waiting for network" on Xiaomi / Poco phones.
 - **Speed and time left** on every download, for example "1.20 GB of 2.60 GB • 5.2 MB/s • 4 min 10 s left", plus a progress notification.

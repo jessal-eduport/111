@@ -399,6 +399,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                         SuggestionChip(onClick = { vm.send("Continue the story") }, label = { Text("Continue") })
                         SuggestionChip(onClick = { vm.suggestNext() }, label = { Text("💡 What happens next?") })
                         SuggestionChip(onClick = { vm.sceneAction("longer") }, label = { Text("Longer") })
+                        SuggestionChip(onClick = { vm.sceneAction("simpler") }, label = { Text("Simpler words") })
                         SuggestionChip(onClick = { vm.sceneAction("shorter") }, label = { Text("Shorter") })
                         SuggestionChip(onClick = { vm.sceneAction("rewrite") }, label = { Text("Rewrite") })
                     }
@@ -645,6 +646,7 @@ private fun MessageItem(m: ChatMessage, onIllustrate: (() -> Unit)?, speaking: B
                                             DropdownMenuItem(text = { Text("Rewrite") }, onClick = { more = false; t.onAction("rewrite") })
                                             DropdownMenuItem(text = { Text("Make longer") }, onClick = { more = false; t.onAction("longer") })
                                             DropdownMenuItem(text = { Text("Make shorter") }, onClick = { more = false; t.onAction("shorter") })
+                                            DropdownMenuItem(text = { Text("Simpler words") }, onClick = { more = false; t.onAction("simpler") })
                                             DropdownMenuItem(text = { Text("Change mood…") }, onClick = { sub = "mood" })
                                         }
                                         DropdownMenuItem(text = { Text("Translate…") }, onClick = { sub = "lang" })
@@ -1038,6 +1040,7 @@ private fun fmtDate(t: Long): String = SimpleDateFormat("d MMM, h:mm a", Locale.
 @Composable
 fun ModelsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importAnyModel) }
     var deleteId by remember { mutableStateOf<String?>(null) }
     Scaffold(
         topBar = {
@@ -1054,8 +1057,14 @@ fun ModelsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Text("Download as many as you like and switch any time. Each one works fully offline once downloaded.",
+                Text("Download as many as you like and switch any time. Each one works fully offline once downloaded. " +
+                    "★ Recommended is the best for stories on this phone.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { importer.launch(arrayOf("*/*")) }, enabled = ui.busy == null) {
+                    Icon(Icons.Default.FileOpen, null); Spacer(Modifier.width(6.dp)); Text("Import a model file from this phone")
+                }
+                ui.busy?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
             }
             items(ui.models, key = { it.info.id }) { row ->
                 val m = row.info
@@ -1067,7 +1076,17 @@ fun ModelsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(m.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(m.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            if (m.badge.isNotEmpty()) {
+                                Spacer(Modifier.width(8.dp))
+                                Surface(color = if (m.badge == "Recommended") MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(8.dp)) {
+                                    Text(if (m.badge == "Recommended") "★ Recommended" else m.badge,
+                                        color = if (m.badge == "Recommended") MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                                }
+                            }
+                            Spacer(Modifier.weight(1f))
                             if (active) AssistChip(onClick = {}, label = { Text("In use") },
                                 leadingIcon = { Icon(Icons.Default.CheckCircle, null, Modifier.size(18.dp)) })
                         }

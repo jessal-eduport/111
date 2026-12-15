@@ -256,6 +256,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         toast("Now using ${activeModel().name}")
     }
 
+    /**
+     * Imports a model file already on the phone: a .litertlm becomes the built-in model, a .gguf is
+     * added to the model list (copied into the app, so it works offline).
+     */
+    fun importAnyModel(uri: Uri) {
+        val app = getApplication<Application>()
+        val name = runCatching {
+            app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull() ?: uri.lastPathSegment ?: "model"
+        val lower = name.lowercase()
+        when {
+            lower.endsWith(".litertlm") -> importModel(uri)
+            lower.endsWith(".gguf") -> viewModelScope.launch {
+                val id = "local-" + Integer.toHexString(name.hashCode())
+                val label = name.removeSuffix(".gguf").removeSuffix(".GGUF")
+                val info = ModelInfo(id, label, "local", 0, "Imported from your phone", custom = true)
+                try {
+                    _ui.update { it.copy(busy = "Importing $label… 0%") }
+                    withContext(Dispatchers.IO) {
+                        val total = app.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
+                        val dest = ggufDownloader.file(info)
+                        val tmp = java.io.File(dest.parentFile, dest.name + ".import")
+                        val free = android.os.StatFs(dest.parentFile!!.path).availableBytes
+                        if (total > 0 && free < total + 300_000_000L) error("Not enough storage to import this model")
+                        app.contentResolver.openInputStream(uri)!!.use { input ->
+                            tmp.outputStream().use { out ->
+                                val buf = ByteArray(1 shl 20); var copied = 0L; var lastPct = -1
+                                while (true) {
+                                    val n = input.read(buf); if (n < 0) break
+                                    out.write(buf, 0, n); copied += n
+                                    val pct = if (total > 0) (copied * 100 / total).toInt() else 0
+                                    if (pct != lastPct) { lastPct = pct; _ui.update { it.copy(busy = "Importing $label… $pct%") } }
+                                }
+                            }
+                        }
+                        dest.delete(); tmp.renameTo(dest)
+                        if (dest.length() < 50_000_000L) { dest.delete(); error("That file is too small to be a model") }
+                    }
+                    val list = ModelCatalog.customFromJson(prefs.customModelsJson).filterNot { it.id == id } +
+                        info.copy(sizeMb = (ggufDownloader.file(info).length() / 1_048_576).toInt())
+                    prefs.customModelsJson = ModelCatalog.customToJson(list)
+                    toast("$label imported. Tap “Use this model”.")
+                } catch (t: Throwable) {
+                    toast("Import failed: ${t.message}")
+                } finally {
+                    _ui.update { it.copy(busy = null) }
+                }
+            }
+            else -> toast("Choose a .gguf or .litertlm model file")
+        }
+    }
+
     /** Adds any GGUF model from a Hugging Face link. */
     fun addCustomModel(url: String, name: String) {
         val u = ModelCatalog.normaliseUrl(url)
@@ -704,6 +757,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             "rewrite" -> "Rewrite that last scene in a different way, keeping the same events."
             "longer" -> "Rewrite that last scene longer, with more detail, dialogue and feelings."
             "shorter" -> "Rewrite that last scene shorter and simpler."
+            "simpler" -> "Rewrite that last scene using very simple everyday words and short sentences, like telling it to a friend. Keep the same events. No fancy or poetic words."
             else -> "Rewrite that last scene with a $kind mood."
         }
         send(ask)

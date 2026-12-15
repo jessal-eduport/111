@@ -65,9 +65,17 @@ object ContentFilter {
     const val AUTO_LANGUAGE = "Same as I type"
 
     /** Plain words, with an example, because small models love fancy prose. */
-    const val SIMPLE_RULE = "\nWrite the way a normal person talks: simple, common words that everyone knows, and short " +
-        "sentences. No difficult, poetic or fancy words. For example, do NOT write \"The ephemeral twilight " +
-        "enveloped the quiescent village\"; write \"The sun went down. The village was quiet.\""
+    /** Small models drift into flowery prose, so be very concrete: reader level, banned words, an example. */
+    const val SIMPLE_RULE = "\n\nHOW TO WRITE (very important):\n" +
+        "- Write like you are telling the story to a friend, or to a 12-year-old. Use only everyday words that " +
+        "everyone knows.\n" +
+        "- Short sentences, mostly under 15 words. Simple, direct and clear.\n" +
+        "- No poetic, dramatic or fancy writing. Never use words like: ephemeral, ethereal, enveloped, quiescent, " +
+        "tapestry, symphony, labyrinth, myriad, palpable, testament, intricate, cascading, resonate, whispered secrets, " +
+        "a dance of, a sea of, unspoken, solace, respite, gossamer, luminous, cacophony, visceral, profound.\n" +
+        "- If a simpler word exists, use it: \"big\" not \"colossal\", \"sad\" not \"melancholy\", \"quiet\" not \"serene\".\n" +
+        "EXAMPLE. Bad: \"The brief respite of the apartment offered little solace as the ephemeral twilight enveloped the city.\" " +
+        "Good: \"She got home. The flat was quiet. It was getting dark outside, and she still felt bad.\""
 
     fun languageRule(language: String): String = when {
         language == AUTO_LANGUAGE ->
@@ -83,7 +91,7 @@ object ContentFilter {
         if (simple || language == AUTO_LANGUAGE) {
             append("\n\n(")
             if (language == AUTO_LANGUAGE) append("Reply in the same language and style as this message. ")
-            if (simple) append("Use simple, common words and short sentences, no fancy words.")
+            if (simple) append("Write in very simple everyday words, like talking to a friend. Short sentences. No fancy or poetic words.")
             append(")")
         }
     }
