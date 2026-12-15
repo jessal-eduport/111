@@ -1,5 +1,13 @@
 # StoryLoom changelog
 
+## v3.3.0
+- **New typing bar**: one steady rounded bar. Mic, picture and send buttons stay in the same place whether or not you are typing; they just grey out when they can't be used.
+- **Voice typing**: tap the mic and your words appear in the box while you talk. When you stop, the text stays in the box so you can fix it, then press Send. (Hands-free mode still sends by itself.)
+- **Jump to latest** arrow when you scroll up in a long story, and a **word count** on each scene.
+- **Learn from a link** (Settings › Teach the AI): paste a shared ChatGPT, Gemini or Grok chat link and StoryLoom reads it once (best effort; copy-paste is the backup).
+
+Update description: StoryLoom 3.3.0 has a new typing bar, voice typing you can edit before sending, jump-to-latest, and learning from a link.
+
 ## v3.2.0
 - **Picture library**: every picture you make, from all stories and chats, in one place (photo icon on the home screen). Tap one to see it big, **Save** it to the phone's Gallery (Pictures › StoryLoom), **Share**, **Open the story**, or **Delete**.
 - **Bigger scenes**: Medium is now about 1,000 words and Long about 1,500, and the AI is told to expand even a one-line idea into a full, rich scene.

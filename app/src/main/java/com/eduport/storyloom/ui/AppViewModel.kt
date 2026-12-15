@@ -128,6 +128,8 @@ data class UiState(
     val netUse: List<String> = emptyList(),   // what the internet is being used for right now
     val voices: List<Pair<String, String>> = emptyList(),   // reading voices: name to label
     val ttsVoice: String = "",
+    val liveText: String = "",          // words heard so far while talking
+    val dictation: Pair<Int, String>? = null,   // finished voice typing for the text box (id, text)
     val ttsRate: Float = 0.95f,
     val ttsPitch: Float = 1.0f,
     val showPhoneCheck: Boolean = false,      // first-run "your phone" card
@@ -1225,6 +1227,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateKnowledge(item: KnowledgeItem) = saveKnowledge(_ui.value.knowledge.map { if (it.id == item.id) item else it })
     fun deleteKnowledge(id: String) = saveKnowledge(_ui.value.knowledge.filterNot { it.id == id })
 
+    /**
+     * Reads a shared chat or page (ChatGPT, Gemini, Grok share links…) and saves its text as a
+     * note. Best effort: some share pages only show their text inside the browser.
+     */
+    fun importKnowledgeLink(url: String) {
+        val u = url.trim()
+        if (!u.startsWith("http")) return toast("Paste a link that starts with https://")
+        viewModelScope.launch {
+            _ui.update { it.copy(busy = "Reading the link…") }
+            try {
+                val (title, text) = withContext(Dispatchers.IO) {
+                    com.eduport.storyloom.ai.NetUse.during("Reading a link for Teach the AI") {
+                        val c = (java.net.URL(u).openConnection() as java.net.HttpURLConnection).apply {
+                            instanceFollowRedirects = true; connectTimeout = 15_000; readTimeout = 20_000
+                            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) StoryLoom")
+                        }
+                        val html = try { c.inputStream.bufferedReader().readText() } finally { c.disconnect() }
+                        val t = Regex("<title[^>]*>(.*?)</title>", RegexOption.DOT_MATCHES_ALL).find(html)?.groupValues?.get(1)?.trim().orEmpty()
+                        val body = html
+                            .replace(Regex("<(script|style|noscript)[^>]*>.*?</\\1>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)), " ")
+                            .replace(Regex("<br\\s*/?>|</p>|</div>|</li>|</h\\d>", RegexOption.IGNORE_CASE), "\n")
+                            .replace(Regex("<[^>]+>"), " ")
+                            .replace("&nbsp;", " ").replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+                            .replace("&lt;", "<").replace("&gt;", ">")
+                            .lines().map { it.replace(Regex("\\s+"), " ").trim() }.filter { it.length > 1 }
+                            .joinToString("\n")
+                        t to body
+                    }
+                }
+                if (text.length < 300) error("this page only shows its text inside a browser")
+                saveKnowledge(listOf(KnowledgeItem(kind = KnowledgeItem.KIND_NOTE, title = title.ifBlank { "From a link" }.take(80),
+                    text = text.take(60_000))) + _ui.value.knowledge)
+                toast("Saved “${title.ifBlank { "the page" }.take(40)}”. You can open it to tidy it up.")
+            } catch (t: Throwable) {
+                toast("Couldn't read that link (${t.message}). Open it, copy the chat text and paste it with “Note” or “Story” instead.")
+            } finally {
+                _ui.update { it.copy(busy = null) }
+            }
+        }
+    }
+
     /** Imports a .txt file as a story (or as facts, one per line). */
     fun importKnowledge(uri: Uri, kind: String) {
         viewModelScope.launch {
@@ -1498,7 +1541,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(listening = true, voiceStatus = "Loading voice…") }
                 voice.load(ggufDownloader.file(voiceModel))
                 _ui.update { it.copy(voiceStatus = "Listening… speak now") }
-                val audio = voice.record(onLevel = { lvl -> _ui.update { it.copy(voiceLevel = lvl) } })
+                val manual = !_ui.value.handsFree
+                var partialBusy = false
+                val audio = voice.record(
+                    onLevel = { lvl -> _ui.update { it.copy(voiceLevel = lvl) } },
+                    // Show the words live while talking.
+                    onSnapshot = { snap ->
+                        if (!partialBusy) {
+                            partialBusy = true
+                            viewModelScope.launch {
+                                runCatching { voice.transcribe(snap) }.getOrNull()?.let { t ->
+                                    if (_ui.value.listening) _ui.update { it.copy(liveText = t) }
+                                }
+                                partialBusy = false
+                            }
+                        }
+                    },
+                    silenceMs = if (manual) 2500 else 1400,
+                )
                 _ui.update { it.copy(listening = false, voiceLevel = 0f) }
                 if (audio == null || audio.size < 8000) {
                     onNothingHeard(); return@launch
@@ -1508,7 +1568,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(voiceStatus = "") }
                 if (text.isBlank()) { onNothingHeard(); return@launch }
                 emptyListens = 0
-                handleVoice(text)
+                _ui.update { it.copy(liveText = "") }
+                val st = _ui.value.openStory
+                if (manual && !(st != null && !st.isChat && !st.setupDone)) {
+                    // Voice typing: put the words in the text box so they can be edited before sending.
+                    _ui.update { it.copy(dictation = ((it.dictation?.first ?: 0) + 1) to text) }
+                } else handleVoice(text)
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -1533,7 +1598,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Ends recording now and uses what was said so far. */
     fun finishListening() { voice.stopRequested = true }
 
+    fun dictationUsed() = _ui.update { it.copy(dictation = null) }
+
     fun cancelListening() {
+        _ui.update { it.copy(liveText = "") }
         voice.stopRequested = true
         voiceJob?.cancel()
         _ui.update { it.copy(listening = false, voiceLevel = 0f, voiceStatus = "") }

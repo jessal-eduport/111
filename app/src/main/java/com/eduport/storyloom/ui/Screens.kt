@@ -29,6 +29,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -298,6 +300,10 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
     var input by remember(story.id) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var showPoints by remember { mutableStateOf(false) }
+    // Voice typing: the words go into the box so they can be edited before sending.
+    LaunchedEffect(ui.dictation?.first) {
+        ui.dictation?.let { (_, t) -> input = (input.trimEnd() + " " + t).trim(); vm.dictationUsed() }
+    }
     var showChapter by remember { mutableStateOf(false) }
     var showTalkTo by remember { mutableStateOf(false) }
     val withMic = rememberMicPermission(vm)
@@ -417,31 +423,51 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                 }
                 VoiceBar(ui, vm)
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { withMic { if (ui.listening) vm.finishListening() else vm.startListening() } },
-                        enabled = !ui.generating) {
-                        Icon(if (ui.listening) Icons.Default.MicOff else Icons.Default.Mic, "Speak",
-                            tint = if (ui.listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                    }
-                    OutlinedTextField(
-                        value = input, onValueChange = { input = it },
-                        placeholder = { Text(when {
-                            story.isCharacter -> "Say something to ${story.characters.firstOrNull()?.name ?: "them"}…"
-                            story.isChat -> "Ask anything…"
-                            story.messages.isEmpty() -> "Describe the first scenario…"
-                            else -> "Next scenario, or ask for a change…"
-                        }) },
-                        modifier = Modifier.weight(1f), maxLines = 5,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    if (ui.generating) {
-                        FilledIconButton(onClick = vm::stop) { Icon(Icons.Default.Stop, "Stop") }
-                    } else {
-                        if (ui.pictureModelsReady && ui.illustrating == null) {
-                            IconButton(onClick = { vm.createImage(input); input = "" }, enabled = input.isNotBlank()) {
+                    // One steady bar: the same buttons in the same places whether or not you are typing.
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
+                            IconButton(onClick = { withMic { if (ui.listening) vm.finishListening() else vm.startListening() } },
+                                enabled = !ui.generating) {
+                                Icon(if (ui.listening) Icons.Default.StopCircle else Icons.Default.Mic,
+                                    if (ui.listening) "Stop voice typing" else "Voice typing",
+                                    tint = if (ui.listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                            }
+                            val shown = if (ui.listening && ui.liveText.isNotBlank()) (input.trimEnd() + " " + ui.liveText).trim() else input
+                            TextField(
+                                value = shown, onValueChange = { if (!ui.listening) input = it },
+                                readOnly = ui.listening,
+                                placeholder = { Text(when {
+                                    ui.listening -> "Listening… speak now"
+                                    story.isCharacter -> "Say something to ${story.characters.firstOrNull()?.name ?: "them"}…"
+                                    story.isChat -> "Ask anything…"
+                                    story.messages.isEmpty() -> "Describe the first scenario…"
+                                    else -> "Next scenario, or ask for a change…"
+                                }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                colors = TextFieldDefaults.colors(
+                                    focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    disabledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                                    unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                                ),
+                                modifier = Modifier.weight(1f), maxLines = 6,
+                            )
+                            IconButton(onClick = { vm.createImage(input); input = "" },
+                                enabled = input.isNotBlank() && !ui.generating && ui.illustrating == null && ui.pictureModelsReady) {
                                 Icon(Icons.Default.Image, "Make a picture of this")
                             }
                         }
-                        FilledIconButton(onClick = { vm.send(input); input = "" }, enabled = input.isNotBlank()) {
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    if (ui.generating) {
+                        FilledIconButton(onClick = vm::stop, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.Stop, "Stop") }
+                    } else {
+                        FilledIconButton(onClick = { vm.send(input); input = "" }, enabled = input.isNotBlank() && !ui.listening,
+                            modifier = Modifier.size(52.dp)) {
                             Icon(Icons.AutoMirrored.Filled.Send, "Send")
                         }
                     }
@@ -449,9 +475,17 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
             }
         },
     ) { pad ->
+        val scope = rememberCoroutineScope()
+        Box(Modifier.padding(pad).fillMaxSize()) {
+        if (listState.canScrollForward && itemCount > 2) {
+            SmallFloatingActionButton(
+                onClick = { scope.launch { listState.animateScrollToItem(maxOf(0, itemCount - 1)) } },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).zIndex(1f),
+            ) { Icon(Icons.Default.KeyboardArrowDown, "Jump to the latest") }
+        }
         LazyColumn(
             state = listState,
-            modifier = Modifier.padding(pad).fillMaxSize(),
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -507,6 +541,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                     } else StoryText(ui.streamingText, emptyList())
                 }
             }
+        }
         }
     }
 
@@ -665,6 +700,9 @@ private fun MessageItem(
         else -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
             Column(Modifier.padding(20.dp)) {
                 StoryText(m.text, m.illustrations)
+                val words = remember(m.text) { m.text.split(Regex("\\s+")).count { it.isNotBlank() } }
+                if (words > 40) Text("$words words", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(top = 6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onSpeak) {
                         Icon(if (speaking) Icons.Default.Stop else Icons.Default.VolumeUp, null, Modifier.size(18.dp))
@@ -1495,6 +1533,28 @@ private fun TeachPage(ui: UiState, vm: AppViewModel) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { importStory.launch(arrayOf("text/*")) }) { Icon(Icons.Default.FileOpen, null); Spacer(Modifier.width(4.dp)); Text("Import story (.txt)") }
             TextButton(onClick = { importFacts.launch(arrayOf("text/*")) }) { Text("Import facts (.txt, one per line)") }
+        }
+        var linkOpen by remember { mutableStateOf(false) }
+        OutlinedButton(onClick = { linkOpen = true }, enabled = ui.busy == null) {
+            Icon(Icons.Default.Link, null); Spacer(Modifier.width(4.dp)); Text("Learn from a link (ChatGPT, Gemini, Grok…)")
+        }
+        ui.busy?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        if (linkOpen) {
+            var link by remember { mutableStateOf("") }
+            AlertDialog(
+                onDismissRequest = { linkOpen = false },
+                title = { Text("Learn from a link") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(link, { link = it }, label = { Text("Shared chat or page link") }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth())
+                        Hint("Uses the internet once to read the page. Some share pages only show their text in a browser; " +
+                            "if it doesn't work, open the link, copy the chat and paste it as a Note or Story.")
+                    }
+                },
+                confirmButton = { TextButton(onClick = { vm.importKnowledgeLink(link); linkOpen = false }, enabled = link.isNotBlank()) { Text("Read it") } },
+                dismissButton = { TextButton(onClick = { linkOpen = false }) { Text("Cancel") } },
+            )
         }
     }
 

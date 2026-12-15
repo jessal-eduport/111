@@ -40,7 +40,13 @@ class VoiceInput {
      * nothing was said. [onLevel] gets a 0..1 loudness value for the on-screen meter.
      */
     @SuppressLint("MissingPermission") // checked by the UI before calling
-    suspend fun record(maxSeconds: Int = 30, onLevel: (Float) -> Unit = {}): FloatArray? = withContext(Dispatchers.IO) {
+    suspend fun record(
+        maxSeconds: Int = 30, onLevel: (Float) -> Unit = {},
+        /** Called every ~2.5 s with the audio so far, for live text while talking. */
+        onSnapshot: ((FloatArray) -> Unit)? = null,
+        /** Manual dictation waits longer before treating a pause as "finished". */
+        silenceMs: Int = 1400,
+    ): FloatArray? = withContext(Dispatchers.IO) {
         stopRequested = false
         val rate = 16_000
         val minBuf = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -67,7 +73,10 @@ class VoiceInput {
                 if (elapsed < 400) noiseFloor = maxOf(noiseFloor, rms * 0.9f)
                 val speaking = rms > maxOf(0.012f, noiseFloor * 2.5f)
                 if (speaking) { heardSpeech = true; silentMs = 0 } else if (heardSpeech) silentMs += 100
-                if (heardSpeech && silentMs >= 1400) break
+                if (heardSpeech && silentMs >= silenceMs) break
+                if (onSnapshot != null && heardSpeech && elapsed % 2500 < 100 && out.size > 16_000) {
+                    onSnapshot(FloatArray(out.size) { out[it] / 32768f })
+                }
                 if (!heardSpeech && elapsed > 8000) break // nobody spoke
             }
         } finally {
