@@ -78,6 +78,8 @@ data class UiState(
     val modelState: ModelDownloader.State = ModelDownloader.State.Missing,
     val engineStatus: String = "",          // "Loading AI…" etc.
     val generating: Boolean = false,
+    val genStoryId: String? = null,           // which story/chat the AI is writing in
+    val picStoryId: String? = null,           // which story/chat a picture is being drawn for
     val genStatus: String = "",
     val testResult: String? = null,
     val backend: String = "-",
@@ -514,7 +516,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun send(text: String) {
         val story = _ui.value.openStory ?: return
         val prompt = text.trim()
-        if (prompt.isEmpty() || _ui.value.generating) return
+        if (prompt.isEmpty()) return
+        if (_ui.value.generating) {
+            if (_ui.value.genStoryId != story.id) toast("The AI is still writing in another chat. Wait a moment or stop it there.")
+            return
+        }
         if (story.isChat && !story.isCharacter && imageAsk.containsMatchIn(prompt)) return createImage(prompt)
         val filterOn = prefs.adultFilterOn
         val context = story.messages.takeLast(6).joinToString("\n") { it.text }
@@ -534,7 +540,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         save(withUser)
 
         genJob = viewModelScope.launch {
-            _ui.update { it.copy(generating = true, streamingText = "", genStatus = "Starting…") }
+            _ui.update { it.copy(generating = true, genStoryId = story.id, streamingText = "", genStatus = "Starting…") }
             var finalText = ""
             var blockedReason: String? = null
             var errorText: String? = null
@@ -615,7 +621,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 userStopped = false
                 save(current.copy(messages = current.messages + added, updatedAt = System.currentTimeMillis()))
-                _ui.update { it.copy(generating = false, streamingText = "", genStatus = "") }
+                _ui.update { it.copy(generating = false, genStoryId = null, streamingText = "", genStatus = "") }
 
                 val storyMsg = added.first()
                 // Hands-free: read the reply aloud, then listen again.
@@ -668,7 +674,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Free the chat model's memory first (one heavy model at a time).
                 while (_ui.value.generating) delay(500)
                 engine.close()
-                _ui.update { it.copy(illustrating = "Drawing your picture…", illustrateProgress = 0f) }
+                _ui.update { it.copy(illustrating = "Drawing your picture…", illustrateProgress = 0f, picStoryId = story.id) }
                 val started = System.currentTimeMillis()
                 val path = ill.illustrate(subject, style, story.id, width = w, height = h, onStep = { step: Int, total: Int ->
                     val secs = (System.currentTimeMillis() - started) / 1000
@@ -685,7 +691,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (t: Throwable) {
                 updateStory(story.id) { s -> s.copy(messages = s.messages + ChatMessage(false, "⚠ The picture couldn't be drawn: ${t.message}", blocked = true)) }
             } finally {
-                _ui.update { it.copy(illustrating = null, illustrateProgress = 0f) }
+                _ui.update { it.copy(illustrating = null, illustrateProgress = 0f, picStoryId = null) }
             }
         }
     }
@@ -704,7 +710,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val paragraphs = msg.text.split(Regex("\n\\s*\n")).filter { it.isNotBlank() }
             val count = prefs.picturesPerStory.coerceAtMost(maxOf(1, paragraphs.size - 1))
             try {
-                _ui.update { it.copy(illustrating = "Planning pictures…") }
+                _ui.update { it.copy(illustrating = "Planning pictures…", picStoryId = storyId) }
                 ensureEngine()
                 val reply = guarded { engine.oneShot(
                     "Read this story. First write one line starting with STYLE: giving the art style and mood " +
@@ -759,7 +765,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (t: Throwable) {
                 toast("Picture failed: ${t.message}")
             } finally {
-                _ui.update { it.copy(illustrating = null, illustrateProgress = 0f) }
+                _ui.update { it.copy(illustrating = null, illustrateProgress = 0f, picStoryId = null) }
             }
         }
     }
@@ -932,7 +938,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         illustrator?.cancel()
         pictureJob?.cancel()
         pictureJob = null
-        _ui.update { it.copy(illustrating = null, illustrateProgress = 0f) }
+        _ui.update { it.copy(illustrating = null, illustrateProgress = 0f, picStoryId = null) }
         toast("Picture stopped")
     }
     fun setPicturesPerStory(v: Int) { prefs.picturesPerStory = v; _ui.update { it.copy(picturesPerStory = prefs.picturesPerStory) } }

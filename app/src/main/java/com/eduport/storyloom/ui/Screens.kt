@@ -296,6 +296,11 @@ private fun FilterBadge(on: Boolean) {
 @Composable
 fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: () -> Unit) {
     val story = ui.openStory ?: return
+    // Only show writing / picture progress in the chat it belongs to.
+    val busyHere = ui.generating && ui.genStoryId == story.id
+    val busyElsewhere = ui.generating && !busyHere
+    val picHere = ui.illustrating != null && (ui.picStoryId == null || ui.picStoryId == story.id)
+    val illustratingHere = if (picHere) ui.illustrating else null
     val ctx = LocalContext.current
     var input by remember(story.id) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
@@ -308,7 +313,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
     var showTalkTo by remember { mutableStateOf(false) }
     val withMic = rememberMicPermission(vm)
     val listState = rememberLazyListState()
-    val itemCount = story.messages.size + (if (ui.generating) 1 else 0)
+    val itemCount = story.messages.size + (if (busyHere) 1 else 0)
 
     LaunchedEffect(itemCount, ui.streamingText.length / 200) {
         if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
@@ -364,14 +369,14 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
         },
         bottomBar = {
             Column(Modifier.imePadding().navigationBarsPadding()) {
-                val status = ui.engineStatus.ifEmpty { ui.illustrating ?: (if (ui.generating && ui.streamingText.isNotEmpty()) ui.genStatus else "") }
+                val status = ui.engineStatus.ifEmpty { illustratingHere ?: (if (busyHere && ui.streamingText.isNotEmpty()) ui.genStatus else "") }
                 if (status.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp)); Text(status, style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                if (ui.illustrating != null) {
+                if (illustratingHere != null) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                         LinearProgressIndicator(progress = { ui.illustrateProgress }, Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)))
                         Spacer(Modifier.width(8.dp))
@@ -399,7 +404,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                         IconButton(onClick = vm::dismissSuggestedChars) { Icon(Icons.Default.Close, "Dismiss") }
                     }
                 }
-                if (ui.nextIdeas.isNotEmpty() && !ui.generating) {
+                if (ui.nextIdeas.isNotEmpty() && !busyHere) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Ideas for the next scene (tap one):", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
@@ -410,7 +415,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                         }
                     }
                 }
-                if (story.messages.isNotEmpty() && !ui.generating && !story.isChat && ui.nextIdeas.isEmpty()) {
+                if (story.messages.isNotEmpty() && !busyHere && !story.isChat && ui.nextIdeas.isEmpty()) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SuggestionChip(onClick = { vm.send("Continue the story") }, label = { Text("Continue") })
@@ -422,6 +427,9 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                     }
                 }
                 VoiceBar(ui, vm)
+                if (busyElsewhere) Text("The AI is writing in another chat. You can send here when it's done.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.padding(horizontal = 16.dp))
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     // One steady bar: the same buttons in the same places whether or not you are typing.
                     Surface(
@@ -431,7 +439,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                     ) {
                         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
                             IconButton(onClick = { withMic { if (ui.listening) vm.finishListening() else vm.startListening() } },
-                                enabled = !ui.generating) {
+                                enabled = !busyHere) {
                                 Icon(if (ui.listening) Icons.Default.StopCircle else Icons.Default.Mic,
                                     if (ui.listening) "Stop voice typing" else "Voice typing",
                                     tint = if (ui.listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
@@ -457,16 +465,16 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                                 modifier = Modifier.weight(1f), maxLines = 6,
                             )
                             IconButton(onClick = { vm.createImage(input); input = "" },
-                                enabled = input.isNotBlank() && !ui.generating && ui.illustrating == null && ui.pictureModelsReady) {
+                                enabled = input.isNotBlank() && !busyHere && illustratingHere == null && ui.pictureModelsReady) {
                                 Icon(Icons.Default.Image, "Make a picture of this")
                             }
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    if (ui.generating) {
+                    if (busyHere) {
                         FilledIconButton(onClick = vm::stop, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.Stop, "Stop") }
                     } else {
-                        FilledIconButton(onClick = { vm.send(input); input = "" }, enabled = input.isNotBlank() && !ui.listening,
+                        FilledIconButton(onClick = { vm.send(input); input = "" }, enabled = input.isNotBlank() && !ui.listening && !busyElsewhere,
                             modifier = Modifier.size(52.dp)) {
                             Icon(Icons.AutoMirrored.Filled.Send, "Send")
                         }
@@ -489,7 +497,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (story.messages.isEmpty() && !ui.generating) {
+            if (story.messages.isEmpty() && !busyHere) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Default.AutoAwesome, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.secondary)
@@ -515,11 +523,11 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
             itemsIndexed(story.messages) { idx, m ->
                 val speakKey = "${story.id}#$idx"
                 if (m.chapter) ChapterDivider(m.text)
-                else MessageItem(m, onIllustrate = if (!m.fromUser && !m.blocked && ui.pictureModelsReady && ui.illustrating == null && !story.isChat)
+                else MessageItem(m, onIllustrate = if (!m.fromUser && !m.blocked && ui.pictureModelsReady && illustratingHere == null && !story.isChat)
                     ({ vm.illustrate(story.id, idx) }) else null,
                     speaking = ui.speakingKey == speakKey,
                     onSpeak = { vm.speak(speakKey, m.text) },
-                    sceneTools = if (!m.fromUser && !m.blocked && !ui.generating) SceneTools(
+                    sceneTools = if (!m.fromUser && !m.blocked && !busyHere) SceneTools(
                         isLast = idx == lastAi && !story.isChat,
                         isStory = !story.isChat,
                         onStar = { vm.toggleStar(idx) },
@@ -527,11 +535,11 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                         onTranslate = { lang -> vm.translate(idx, lang) },
                         onBranch = { vm.branchFrom(idx) },
                     ) else null,
-                    onRetry = if (m.blocked && idx == story.messages.lastIndex && !ui.generating &&
+                    onRetry = if (m.blocked && idx == story.messages.lastIndex && !busyHere &&
                         story.messages.any { it.fromUser }) ({ vm.retryLast() }) else null,
-                    onEdit = if (m.fromUser && !ui.generating) ({ t: String -> vm.editAndResend(idx, t) }) else null)
+                    onEdit = if (m.fromUser && !busyHere) ({ t: String -> vm.editAndResend(idx, t) }) else null)
             }
-            if (ui.generating) {
+            if (busyHere) {
                 item {
                     if (ui.streamingText.isEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

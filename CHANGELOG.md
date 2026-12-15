@@ -1,5 +1,10 @@
 # StoryLoom changelog
 
+## v3.3.3
+- **Fix: writing showed up in every chat.** The live text, Stop button and picture progress now appear only in the chat or story they belong to. If the AI is busy in one chat, other chats say so instead of mixing things up.
+
+Update description: StoryLoom 3.3.3 fixes live writing appearing in every chat.
+
 ## v3.3.2
 - **Links from Grok, ChatGPT and Gemini now work**: those share pages only show their text inside a browser, so StoryLoom now opens the link in a hidden browser, waits for the chat to load and copies the text (up to 45 seconds).
 - **Teach the AI buttons as one clear list**: Add a fact, Add a story, Add a note, Learn from a link, Import a story file, Import facts file.
