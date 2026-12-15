@@ -784,7 +784,7 @@ private fun SettingsList(ui: UiState, selected: SettingsPage?, modifier: Modifie
                         Icon(p.icon, null, tint = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer)
                     }
                 },
-                trailingContent = { if (selected == null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                trailingContent = { if (selected == null) Icon(Icons.Default.ChevronRight, null) },
                 colors = if (isSel) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
                 modifier = Modifier.clickable { onOpen(p) }.padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)),
             )
