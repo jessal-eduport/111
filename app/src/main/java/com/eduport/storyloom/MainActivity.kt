@@ -27,6 +27,7 @@ import com.eduport.storyloom.ui.HomeScreen
 import com.eduport.storyloom.ui.ModelsScreen
 import com.eduport.storyloom.ui.SettingsScreen
 import com.eduport.storyloom.ui.SetupScreen
+import com.eduport.storyloom.ui.StorySetupScreen
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -74,6 +75,10 @@ private fun Root(vm: AppViewModel) {
             SettingsScreen(ui, vm, onBack = { showSettings = false }, onModels = { showModels = true })
         }
         needsSetup -> SetupScreen(ui, vm, onModels = { showModels = true })
+        ui.openStory?.let { !it.isChat && !it.setupDone } == true -> {
+            BackHandler { vm.skipStorySetup() }
+            StorySetupScreen(ui, vm)
+        }
         ui.openStory != null -> {
             BackHandler { vm.openStory(null) }
             ChatScreen(ui, vm, onBack = { vm.openStory(null) }, onSettings = { showSettings = true })

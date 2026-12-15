@@ -1,11 +1,15 @@
 package com.eduport.storyloom.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eduport.storyloom.ai.ModelDownloader
 import com.eduport.storyloom.data.ChatMessage
+import com.eduport.storyloom.data.StoryCharacter
 import com.eduport.storyloom.data.StoryLength
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -271,6 +276,8 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
     val ctx = LocalContext.current
     var input by remember(story.id) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
+    var showPoints by remember { mutableStateOf(false) }
+    val withMic = rememberMicPermission(vm)
     val listState = rememberLazyListState()
     val itemCount = story.messages.size + (if (ui.generating) 1 else 0)
 
@@ -291,15 +298,28 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                     }
                 },
                 actions = {
-                    FilterBadge(ui.adultFilterOn)
+                    IconButton(onClick = { withMic { vm.setHandsFree(!ui.handsFree) } }) {
+                        Icon(if (ui.handsFree) Icons.Default.HeadsetMic else Icons.Default.Headset,
+                            if (ui.handsFree) "Hands-free on" else "Hands-free",
+                            tint = if (ui.handsFree) MaterialTheme.colorScheme.secondary else LocalContentColor.current)
+                    }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.IosShare, "Export") }
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text("Export as PDF") }, onClick = { menu = false; Exporter.sharePdf(ctx, story) })
-                            DropdownMenuItem(text = { Text("Export as text") }, onClick = { menu = false; Exporter.shareText(ctx, story) })
+                            if (!story.isChat) {
+                                DropdownMenuItem(text = { Text("Characters & story setup") }, leadingIcon = { Icon(Icons.Default.Groups, null) },
+                                    onClick = { menu = false; vm.editSetup() })
+                                DropdownMenuItem(text = { Text("Main points (story memory)") }, leadingIcon = { Icon(Icons.Default.Checklist, null) },
+                                    onClick = { menu = false; showPoints = true })
+                            }
+                            DropdownMenuItem(text = { Text("Export as PDF") }, leadingIcon = { Icon(Icons.Default.PictureAsPdf, null) },
+                                onClick = { menu = false; Exporter.sharePdf(ctx, story) })
+                            DropdownMenuItem(text = { Text("Export as text") }, leadingIcon = { Icon(Icons.Default.IosShare, null) },
+                                onClick = { menu = false; Exporter.shareText(ctx, story) })
+                            DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Default.Settings, null) },
+                                onClick = { menu = false; onSettings() })
                         }
                     }
-                    IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                 },
             )
         },
@@ -322,7 +342,13 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                         }
                     }
                 }
+                VoiceBar(ui, vm)
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { withMic { if (ui.listening) vm.finishListening() else vm.startListening() } },
+                        enabled = !ui.generating) {
+                        Icon(if (ui.listening) Icons.Default.MicOff else Icons.Default.Mic, "Speak",
+                            tint = if (ui.listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                    }
                     OutlinedTextField(
                         value = input, onValueChange = { input = it },
                         placeholder = { Text(when {
@@ -382,6 +408,64 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                 }
             }
         }
+    }
+
+    if (showPoints) MainPointsDialog(story.summary, onSave = vm::setMainPoints, onDismiss = { showPoints = false })
+}
+
+@Composable
+private fun MainPointsDialog(text: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var t by remember { mutableStateOf(text) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Main points (story memory)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("The AI reads these before every scene. They update by themselves after a few scenes. " +
+                    "You can fix them or add your own notes, like “Meera is afraid of water”.",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(t, { t = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 360.dp),
+                    placeholder = { Text("Nothing yet. Main points appear after a few scenes, or write your own.") })
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(t); onDismiss() }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Shows "Listening…" with a loudness bar, or what the voice is doing. */
+@Composable
+private fun VoiceBar(ui: UiState, vm: AppViewModel) {
+    if (!ui.listening && ui.voiceStatus.isEmpty()) return
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.GraphicEq, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(ui.voiceStatus.ifEmpty { "Listening…" }, style = MaterialTheme.typography.bodyMedium)
+                if (ui.listening) LinearProgressIndicator(progress = { ui.voiceLevel }, Modifier.fillMaxWidth().padding(top = 4.dp))
+            }
+            if (ui.listening) {
+                TextButton(onClick = vm::finishListening) { Text("Done") }
+                TextButton(onClick = vm::cancelListening) { Text("Cancel") }
+            }
+        }
+    }
+}
+
+/** Runs [action] once microphone permission is granted (asks the first time). */
+@Composable
+fun rememberMicPermission(vm: AppViewModel): ((() -> Unit) -> Unit) {
+    val ctx = LocalContext.current
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) pending?.invoke()
+        else vm.toast("Microphone permission is needed to talk. You can allow it in Settings › Apps › StoryLoom › Permissions.")
+        pending = null
+    }
+    return { action ->
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) action()
+        else { pending = action; launcher.launch(Manifest.permission.RECORD_AUDIO) }
     }
 }
 
@@ -529,16 +613,38 @@ fun SettingsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onModels: 
             SettingsCard("Speed (downloaded GGUF models)") {
                 Text("Context size: ${ui.contextSize}")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2048, 4096, 8192).forEach { c ->
+                    listOf(2048, 4096, 8192, 16384).forEach { c ->
                         FilterChip(selected = ui.contextSize == c, onClick = { vm.setContextSize(c) },
                             label = { Text(if (c == 4096) "$c (best)" else "$c") })
                     }
                 }
-                Text("Bigger remembers more but is slower. 4096 is the sweet spot on this phone.",
+                Text("Bigger remembers more but is slower. 4096 is the sweet spot; use 8192 or 16384 for very long stories.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                 Text("CPU threads: ${ui.threads}")
                 Slider(value = ui.threads.toFloat(), onValueChange = { vm.setThreads(it.toInt()) }, valueRange = 2f..8f, steps = 5)
                 Text("4 is usually fastest (the phone's 4 fast cores).",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+            }
+
+            SettingsCard("Talking (offline voice)") {
+                Text("Speak your scenarios and commands. Hands-free mode (headset icon in a story) listens, writes, reads the reply aloud and listens again.",
+                    style = MaterialTheme.typography.bodySmall)
+                when (val v = ui.voiceModelState) {
+                    ModelDownloader.State.Ready -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Voice model ready ✓", Modifier.weight(1f)); TextButton(onClick = vm::deleteVoiceModel) { Text("Delete") }
+                    }
+                    is ModelDownloader.State.Downloading -> {
+                        LinearProgressIndicator(progress = { v.progress }, Modifier.fillMaxWidth())
+                        Text("${v.downloadedMb} of ${v.totalMb} MB")
+                    }
+                    is ModelDownloader.State.Failed -> {
+                        Text(v.reason, color = MaterialTheme.colorScheme.error)
+                        Button(onClick = vm::downloadVoiceModel) { Text("Retry") }
+                    }
+                    ModelDownloader.State.Missing -> Button(onClick = vm::downloadVoiceModel) { Text("Download voice model (148 MB)") }
+                }
+                Text("Say things like: “make it longer”, “read it again”, “add a picture”, “what are the main points”, " +
+                    "“add character Ravi, a funny shopkeeper”, “stop”, “stop listening”, “new story”.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
             }
 
@@ -694,5 +800,109 @@ fun ModelsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
             confirmButton = { TextButton(onClick = { vm.deleteModel(id); deleteId = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleteId = null }) { Text("Cancel") } },
         )
+    }
+}
+
+// ======================= Story setup: characters and their nature =======================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StorySetupScreen(ui: UiState, vm: AppViewModel) {
+    val story = ui.openStory ?: return
+    val withMic = rememberMicPermission(vm)
+    val chars = remember(story.id) {
+        mutableStateListOf<StoryCharacter>().apply { addAll(story.characters); if (isEmpty()) add(StoryCharacter("")) }
+    }
+    var genre by remember(story.id) { mutableStateOf(story.genre) }
+    var idea by remember(story.id) { mutableStateOf(story.mainIdea) }
+    var setting by remember(story.id) { mutableStateOf(story.setting) }
+    var describe by remember(story.id) { mutableStateOf("") }
+
+    // When the AI fills the setup from a description, copy it into the fields.
+    LaunchedEffect(ui.setupDraft?.n) {
+        val d = ui.setupDraft ?: return@LaunchedEffect
+        if (d.characters.isNotEmpty()) {
+            chars.removeAll { it.name.isBlank() }
+            d.characters.forEach { c -> if (chars.none { it.name.equals(c.name, true) }) chars.add(c) }
+        }
+        if (d.genre.isNotBlank()) genre = d.genre
+        if (d.idea.isNotBlank()) idea = d.idea
+        if (d.setting.isNotBlank()) setting = d.setting
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = { IconButton(onClick = vm::skipStorySetup) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = { Text("Story setup") },
+                actions = { TextButton(onClick = vm::skipStorySetup) { Text("Skip") } },
+            )
+        },
+        bottomBar = {
+            Column(Modifier.navigationBarsPadding().imePadding()) {
+                VoiceBar(ui, vm)
+                Button(
+                    onClick = { vm.saveSetup(chars.toList(), genre, idea, setting) },
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                ) { Icon(Icons.Default.AutoStories, null); Spacer(Modifier.width(8.dp)); Text("Save and start the story") }
+            }
+        },
+    ) { pad ->
+        Column(
+            Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SettingsCard("Quick fill: just describe it") {
+                Text("Say or type your characters and idea, and the AI fills in everything below. For example: " +
+                    "“Arun is brave and curious, Meera is his clever sister. A fantasy story in Kochi about a magic kite.”",
+                    style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(describe, { describe = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 5,
+                    placeholder = { Text("Describe your story…") })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(onClick = { withMic { if (ui.listening) vm.finishListening() else vm.startListening() } }) {
+                        Icon(if (ui.listening) Icons.Default.MicOff else Icons.Default.Mic, null); Spacer(Modifier.width(6.dp))
+                        Text(if (ui.listening) "Done" else "Speak")
+                    }
+                    Button(onClick = { vm.fillSetupFromText(describe) }, enabled = describe.isNotBlank() && !ui.setupBusy) {
+                        Text("Fill for me")
+                    }
+                    if (ui.setupBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                }
+            }
+
+            SettingsCard("Characters") {
+                Text("Give each character a name and their nature, so they act the same in every scene.",
+                    style = MaterialTheme.typography.bodySmall)
+                chars.forEachIndexed { i, c ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(c.name, { chars[i] = c.copy(name = it) }, label = { Text("Name") },
+                                    singleLine = true, modifier = Modifier.weight(1f))
+                                IconButton(onClick = { chars.removeAt(i) }) { Icon(Icons.Default.Delete, "Remove") }
+                            }
+                            OutlinedTextField(c.nature, { chars[i] = c.copy(nature = it) }, label = { Text("Nature (brave, shy, funny…)") },
+                                modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(c.details, { chars[i] = c.copy(details = it) },
+                                label = { Text("Age, looks or relation (optional)") }, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { chars.add(StoryCharacter("")) }) {
+                    Icon(Icons.Default.PersonAdd, null); Spacer(Modifier.width(6.dp)); Text("Add character")
+                }
+            }
+
+            SettingsCard("Story basics (optional)") {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf("Fantasy", "Adventure", "Family", "Comedy", "Mystery", "Horror", "Romance", "Kids").forEach { g ->
+                        FilterChip(selected = genre.equals(g, true), onClick = { genre = if (genre.equals(g, true)) "" else g }, label = { Text(g) })
+                    }
+                }
+                OutlinedTextField(genre, { genre = it }, label = { Text("Genre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(idea, { idea = it }, label = { Text("Main idea") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
+                OutlinedTextField(setting, { setting = it }, label = { Text("Place and time") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        }
     }
 }

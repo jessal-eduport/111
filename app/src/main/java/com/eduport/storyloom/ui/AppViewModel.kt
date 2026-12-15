@@ -12,12 +12,14 @@ import com.eduport.storyloom.ai.GgufEngine
 import com.eduport.storyloom.ai.Illustrator
 import com.eduport.storyloom.ai.ModelDownloader
 import com.eduport.storyloom.ai.StoryEngine
+import com.eduport.storyloom.ai.VoiceInput
 import com.eduport.storyloom.data.ChatMessage
 import com.eduport.storyloom.data.Illustration
 import com.eduport.storyloom.data.ModelCatalog
 import com.eduport.storyloom.data.ModelInfo
 import com.eduport.storyloom.data.Prefs
 import com.eduport.storyloom.data.Story
+import com.eduport.storyloom.data.StoryCharacter
 import com.eduport.storyloom.data.StoryLength
 import com.eduport.storyloom.data.StoryRepository
 import com.eduport.storyloom.safety.ContentFilter
@@ -35,6 +37,15 @@ import kotlinx.coroutines.withContext
 data class PictureDownload(val running: Boolean = false, val progress: Float = 0f, val label: String = "", val error: String? = null)
 
 data class ModelRow(val info: ModelInfo, val state: ModelDownloader.State)
+
+/** Story setup filled in by the AI from a spoken or typed description. [n] changes each time. */
+data class SetupDraft(
+    val n: Int,
+    val characters: List<StoryCharacter>,
+    val genre: String,
+    val idea: String,
+    val setting: String,
+)
 
 data class UiState(
     val stories: List<Story> = emptyList(),
@@ -65,6 +76,13 @@ data class UiState(
     val simpleEnglish: Boolean = true,
     val lastSpeed: String = "",
     val speakingKey: String? = null,
+    val voiceModelState: ModelDownloader.State = ModelDownloader.State.Missing,
+    val listening: Boolean = false,
+    val voiceLevel: Float = 0f,
+    val voiceStatus: String = "",
+    val handsFree: Boolean = false,
+    val setupDraft: SetupDraft? = null,
+    val setupBusy: Boolean = false,
     val toast: String? = null,
 ) {
     val openStory: Story? get() = stories.firstOrNull { it.id == openStoryId }
@@ -80,6 +98,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ggufDownloader = GgufDownloader(app, prefs)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private val voice = VoiceInput()
+    private var voiceJob: Job? = null
+    private var emptyListens = 0
+
+    /** Offline speech-to-text model (Whisper base.en, ~148 MB). */
+    private val voiceModel = ModelInfo(
+        "whisper-base-en", "Voice model (Whisper)",
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin", 148,
+        "Lets you talk to StoryLoom offline.")
 
     /** The engine for the model chosen on the Models screen. */
     private val engine: ChatEngine
@@ -122,7 +149,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 val rows = withContext(Dispatchers.IO) { allModels().map { ModelRow(it, modelState(it)) } }
                 val s = rows.firstOrNull { it.info.id == prefs.activeModelId }?.state ?: ModelDownloader.State.Missing
-                _ui.update { it.copy(modelState = s, models = rows) }
+                val v = withContext(Dispatchers.IO) { ggufDownloader.poll(voiceModel) }
+                _ui.update { it.copy(modelState = s, models = rows, voiceModelState = v) }
                 delay(if (rows.any { it.state is ModelDownloader.State.Downloading }) 1000 else 3000)
             }
         }
@@ -224,7 +252,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newStory(chatMode: Boolean = false) {
         val s = Story(mode = if (chatMode) Story.MODE_CHAT else Story.MODE_STORY,
-            title = if (chatMode) "New chat" else "New story")
+            title = if (chatMode) "New chat" else "New story",
+            setupDone = chatMode) // stories start on the setup screen (characters, genre…)
         repo.save(s)
         refresh(openId = s.id)
     }
@@ -236,6 +265,88 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun renameStory(id: String, title: String) = updateStory(id) { it.copy(title = title.ifBlank { it.title }) }
     fun togglePin(id: String) = updateStory(id) { it.copy(pinned = !it.pinned) }
+
+    // ---------- Story setup: characters, nature, genre, main idea ----------
+
+    fun editSetup() {
+        val id = _ui.value.openStoryId ?: return
+        updateStory(id) { it.copy(setupDone = false) }
+        _ui.update { it.copy(setupDraft = null) }
+    }
+
+    fun saveSetup(characters: List<StoryCharacter>, genre: String, idea: String, setting: String) {
+        val id = _ui.value.openStoryId ?: return
+        updateStory(id) {
+            it.copy(
+                characters = characters.filter { c -> c.name.isNotBlank() }
+                    .map { c -> StoryCharacter(c.name.trim(), c.nature.trim(), c.details.trim()) },
+                genre = genre.trim(), mainIdea = idea.trim(), setting = setting.trim(), setupDone = true,
+                title = if (it.messages.isEmpty() && idea.isNotBlank()) idea.trim().split(" ").take(6).joinToString(" ").take(40) else it.title,
+            )
+        }
+        engine.resetConversation()
+        _ui.update { it.copy(setupDraft = null) }
+    }
+
+    fun skipStorySetup() {
+        val id = _ui.value.openStoryId ?: return
+        updateStory(id) { it.copy(setupDone = true) }
+        _ui.update { it.copy(setupDraft = null) }
+    }
+
+    /** Lets the AI turn "Arun is brave, Meera his clever sister, a fantasy in Kochi…" into setup fields. */
+    fun fillSetupFromText(text: String) {
+        if (text.isBlank() || _ui.value.setupBusy || _ui.value.generating) return
+        viewModelScope.launch {
+            _ui.update { it.copy(setupBusy = true, voiceStatus = "Filling in the story setup…") }
+            try {
+                ensureEngine()
+                val out = engine.oneShot(
+                    "Read this description of a story the user wants to write and fill in the setup.\n" +
+                    "Answer ONLY with lines in exactly this format (one CHARACTER line per character, leave a value empty if not given):\n" +
+                    "CHARACTER: name | nature/personality | age, looks or relation\n" +
+                    "GENRE: ...\nIDEA: ...\nSETTING: ...\n\nDESCRIPTION:\n$text")
+                val chars = mutableListOf<StoryCharacter>()
+                var genre = ""; var idea = ""; var setting = ""
+                out.lines().map { it.trim().trimStart('-', '*', ' ') }.forEach { line ->
+                    val key = line.substringBefore(":").trim().uppercase()
+                    val v = line.substringAfter(":", "").trim()
+                    when (key) {
+                        "CHARACTER" -> {
+                            val parts = v.split("|").map { it.trim() }
+                            if (parts.isNotEmpty() && parts[0].isNotBlank())
+                                chars += StoryCharacter(parts[0], parts.getOrElse(1) { "" }, parts.getOrElse(2) { "" })
+                        }
+                        "GENRE" -> genre = v
+                        "IDEA" -> idea = v
+                        "SETTING" -> setting = v
+                    }
+                }
+                if (chars.isEmpty() && genre.isBlank() && idea.isBlank()) idea = text.trim()
+                _ui.update { it.copy(setupDraft = SetupDraft((it.setupDraft?.n ?: 0) + 1, chars, genre, idea, setting)) }
+            } catch (t: Throwable) {
+                toast("Couldn't fill the setup: ${t.message ?: "error"}. You can type it in.")
+            } finally {
+                _ui.update { it.copy(setupBusy = false, voiceStatus = "") }
+            }
+        }
+    }
+
+    /** Main points (story memory) edited by the user. */
+    fun setMainPoints(text: String) {
+        val id = _ui.value.openStoryId ?: return
+        updateStory(id) { it.copy(summary = text.trim()) }
+        engine.resetConversation()
+        toast("Main points saved")
+    }
+
+    fun addCharacter(name: String, nature: String) {
+        val id = _ui.value.openStoryId ?: return
+        if (name.isBlank()) return
+        updateStory(id) { it.copy(characters = it.characters + StoryCharacter(name.trim(), nature.trim())) }
+        engine.resetConversation()
+        toast("Added ${name.trim()} to the characters")
+    }
 
     fun deleteStory(id: String) {
         repo.delete(id)
@@ -265,6 +376,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         when (val r = ContentFilter.check(prompt, filterOn, context)) {
             is ContentFilter.Result.Blocked -> {
                 save(withUser.copy(messages = withUser.messages + ChatMessage(false, r.reason, blocked = true)))
+                if (_ui.value.handsFree) speak("${story.id}#blocked", r.reason, fromHandsFree = true)
                 return
             }
             else -> Unit
@@ -289,13 +401,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 phase = "Loading the AI (first time ~30–60 s)"
                 ensureEngine()
                 phase = "AI is reading your idea"
-                val key = "${story.id}|$filterOn|${prefs.storyLength}|${prefs.creativity}|${prefs.simpleEnglish}|${prefs.activeModelId}|${story.summaryUpTo}"
+                val key = "${story.id}|$filterOn|${prefs.storyLength}|${prefs.creativity}|${prefs.simpleEnglish}|${prefs.activeModelId}|${story.summaryUpTo}|${story.bible.hashCode()}|${story.summary.hashCode()}"
                 val recent = if (story.summaryUpTo > 0) story.messages.drop(story.summaryUpTo) else story.messages
                 var firstAt = 0L
                 engine.stream(
                     key = key,
                     systemInstruction = ContentFilter.systemInstruction(
-                        filterOn, prefs.storyLength.words, story.isChat, prefs.simpleEnglish, story.summary),
+                        filterOn, prefs.storyLength.words, story.isChat, prefs.simpleEnglish, story.summary,
+                        if (story.isChat) "" else story.bible),
                     history = recent,
                     userText = prompt,
                     temperature = prefs.creativity,
@@ -347,7 +460,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(generating = false, streamingText = "", genStatus = "") }
 
                 val storyMsg = added.first()
-                if (!storyMsg.blocked && prefs.autoIllustrate && illustrator?.modelsReady == true) {
+                // Hands-free: read the reply aloud, then listen again.
+                if (_ui.value.handsFree) {
+                    if (!storyMsg.blocked) speak("${story.id}#${current.messages.size}", storyMsg.text, fromHandsFree = true)
+                    else startListening()
+                }
+                if (!storyMsg.blocked && prefs.autoIllustrate && illustrator?.modelsReady == true && !story.isChat) {
                     illustrate(story.id, current.messages.size) // index of the new AI message
                 } else if (!storyMsg.blocked && !story.isChat) {
                     updateSummary(story.id)
@@ -418,18 +536,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val story = _ui.value.stories.firstOrNull { it.id == storyId } ?: return
         val keep = 6
         val upTo = story.messages.size - keep
-        if (upTo - story.summaryUpTo < 8) return
+        if (upTo - story.summaryUpTo < 6) return
         viewModelScope.launch {
             try {
                 val older = story.messages.subList(story.summaryUpTo, upTo)
                     .filter { !it.blocked }.joinToString("\n\n") { (if (it.fromUser) "Scenario: " else "") + it.text }
-                val prompt = "Summarise this story in under 150 words. Keep every character name, " +
-                    "relationship and important event. Plain text only.\n\n" +
-                    (if (story.summary.isNotBlank()) "EARLIER SUMMARY:\n${story.summary}\n\n" else "") +
+                val prompt = "Update the MAIN POINTS of this story. Keep it under 250 words, as short bullet lines " +
+                    "under these headings: Characters (name, nature, how they changed), Places, Important things, " +
+                    "What happened (key events in order), Still open (unanswered questions). Keep everything from " +
+                    "the old main points that still matters, add what is new, and keep any notes the user wrote. " +
+                    "Plain text, no introduction.\n\n" +
+                    (if (story.bible.isNotBlank()) "STORY SETUP:\n${story.bible}\n\n" else "") +
+                    (if (story.summary.isNotBlank()) "OLD MAIN POINTS:\n${story.summary}\n\n" else "") +
                     "NEW SCENES:\n${older.takeLast(8000)}"
                 ensureEngine()
                 val sum = engine.oneShot(prompt).trim()
-                if (sum.isNotBlank()) updateStory(storyId) { it.copy(summary = sum.take(1500), summaryUpTo = upTo) }
+                if (sum.isNotBlank()) updateStory(storyId) { it.copy(summary = sum.take(2500), summaryUpTo = upTo) }
             } catch (_: Throwable) {
                 // Not critical: the next long story message will try again.
             }
@@ -481,17 +603,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- Read aloud (Android's built-in offline voice) ----------
 
-    fun speak(key: String, text: String) {
-        if (_ui.value.speakingKey == key) return stopSpeaking()
+    private var speakingForHandsFree = false
+
+    fun speak(key: String, text: String, fromHandsFree: Boolean = false) {
+        if (_ui.value.speakingKey == key && !fromHandsFree) return stopSpeaking()
+        speakingForHandsFree = fromHandsFree
         val t = tts
         if (t == null) {
             tts = TextToSpeech(getApplication()) { status ->
                 ttsReady = status == TextToSpeech.SUCCESS
-                if (ttsReady) speak(key, text) else toast("No text-to-speech voice found on this phone")
+                if (ttsReady) speak(key, text, fromHandsFree) else toast("No text-to-speech voice found on this phone")
             }.also { e ->
                 e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(id: String?) {}
-                    override fun onDone(id: String?) { if (id == "last") _ui.update { it.copy(speakingKey = null) } }
+                    override fun onDone(id: String?) {
+                        if (id != "last") return
+                        _ui.update { it.copy(speakingKey = null) }
+                        // Hands-free: after reading the reply, listen for the next scenario.
+                        if (speakingForHandsFree && _ui.value.handsFree) viewModelScope.launch { startListening() }
+                    }
                     @Deprecated("Deprecated in Java") override fun onError(id: String?) { _ui.update { it.copy(speakingKey = null) } }
                 })
             }
@@ -507,6 +637,108 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (i == parts.lastIndex) "last" else "p$i")
         }
         _ui.update { it.copy(speakingKey = key) }
+    }
+
+    // ---------- Talking: offline speech-to-text (Whisper) + voice commands ----------
+
+    fun downloadVoiceModel() { toast(ggufDownloader.start(voiceModel) ?: "Downloading the voice model (148 MB)…") }
+    fun deleteVoiceModel() { cancelListening(); voice.close(); ggufDownloader.delete(voiceModel); toast("Voice model deleted") }
+
+    /** Starts listening. Stops by itself after a pause; the words are then handled like typed text or a command. */
+    fun startListening() {
+        if (_ui.value.listening || voiceJob?.isActive == true) return
+        if (!ggufDownloader.isReady(voiceModel)) {
+            if (ggufDownloader.poll(voiceModel) !is ModelDownloader.State.Downloading) downloadVoiceModel()
+            toast("The voice model is downloading (148 MB, one time). Try again when it's ready.")
+            _ui.update { it.copy(handsFree = false) }
+            return
+        }
+        stopSpeaking()
+        voiceJob = viewModelScope.launch {
+            try {
+                _ui.update { it.copy(listening = true, voiceStatus = "Loading voice…") }
+                voice.load(ggufDownloader.file(voiceModel))
+                _ui.update { it.copy(voiceStatus = "Listening… speak now") }
+                val audio = voice.record(onLevel = { lvl -> _ui.update { it.copy(voiceLevel = lvl) } })
+                _ui.update { it.copy(listening = false, voiceLevel = 0f) }
+                if (audio == null || audio.size < 8000) {
+                    onNothingHeard(); return@launch
+                }
+                _ui.update { it.copy(voiceStatus = "Understanding…") }
+                val text = voice.transcribe(audio)
+                _ui.update { it.copy(voiceStatus = "") }
+                if (text.isBlank()) { onNothingHeard(); return@launch }
+                emptyListens = 0
+                handleVoice(text)
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                toast("Voice error: ${t.message ?: t.javaClass.simpleName}")
+                _ui.update { it.copy(handsFree = false) }
+            } finally {
+                _ui.update { it.copy(listening = false, voiceLevel = 0f, voiceStatus = if (it.setupBusy) it.voiceStatus else "") }
+            }
+        }
+    }
+
+    private fun onNothingHeard() {
+        if (!_ui.value.handsFree) return toast("I didn't hear anything")
+        emptyListens++
+        if (emptyListens >= 3) {
+            emptyListens = 0
+            _ui.update { it.copy(handsFree = false) }
+            toast("Hands-free turned off (nothing heard)")
+        } else viewModelScope.launch { delay(300); startListening() }
+    }
+
+    /** Ends recording now and uses what was said so far. */
+    fun finishListening() { voice.stopRequested = true }
+
+    fun cancelListening() {
+        voice.stopRequested = true
+        voiceJob?.cancel()
+        _ui.update { it.copy(listening = false, voiceLevel = 0f, voiceStatus = "") }
+    }
+
+    fun setHandsFree(on: Boolean) {
+        emptyListens = 0
+        _ui.update { it.copy(handsFree = on) }
+        if (on) startListening() else { cancelListening(); stopSpeaking() }
+    }
+
+    /** Spoken words: a command ("read it again", "add a picture"…) or the next scenario / question. */
+    private fun handleVoice(said: String) {
+        val story = _ui.value.openStory
+        val t = said.lowercase().trim().trim('.', '!', '?', ',', ' ')
+        // On the setup screen, what you say fills in the characters and story basics.
+        if (story != null && !story.isChat && !story.setupDone) { fillSetupFromText(said); return }
+        val lastAi = story?.messages?.indexOfLast { !it.fromUser && !it.blocked } ?: -1
+        fun again() { if (_ui.value.handsFree) viewModelScope.launch { delay(300); startListening() } }
+        when {
+            t in setOf("stop", "stop reading", "be quiet", "quiet", "pause") -> { stopSpeaking(); if (_ui.value.generating) stop() }
+            t.contains("stop listening") || t.contains("hands free off") || t.contains("hands-free off") -> setHandsFree(false)
+            t.startsWith("new story") -> { setHandsFree(false); newStory() }
+            t.startsWith("new chat") -> { setHandsFree(false); newStory(chatMode = true) }
+            story == null -> { toast("Open a story or chat first"); again() }
+            t.startsWith("read it") || t.startsWith("read again") || t.startsWith("read that") || t == "read" -> {
+                if (lastAi >= 0) speak("${story.id}#$lastAi", story.messages[lastAi].text, fromHandsFree = true) else again()
+            }
+            t.contains("main points") -> {
+                speak("${story.id}#points", story.summary.ifBlank { "There are no main points yet. They appear after a few scenes." }, fromHandsFree = true)
+            }
+            (t.contains("add a picture") || t.contains("add picture") || t.contains("draw a picture") || t == "draw it") && !story.isChat -> {
+                if (lastAi >= 0 && illustrator?.modelsReady == true) illustrate(story.id, lastAi) else toast("Download the picture AI first (Settings)")
+                again()
+            }
+            t.startsWith("add character") -> {
+                val rest = said.trim().replaceFirst(Regex("(?i)^add character[s]?\\s*"), "")
+                val name = rest.split(Regex("[ ,]"), limit = 2)[0].trim(',', '.')
+                val nature = rest.removePrefix(name).trim(' ', ',', '.').removePrefix("who is ").removePrefix("a ").trim()
+                addCharacter(name.replaceFirstChar { it.uppercase() }, nature)
+                again()
+            }
+            else -> send(said)
+        }
     }
 
     fun stopSpeaking() {
@@ -539,6 +771,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         liteEngine.close()
         ggufEngine.close()
         tts?.shutdown()
+        voice.close()
         illustrator?.close()
     }
 }

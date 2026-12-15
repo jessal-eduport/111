@@ -68,6 +68,7 @@ object ContentFilter {
         chatMode: Boolean = false,
         simpleEnglish: Boolean = true,
         summary: String = "",
+        bible: String = "",
     ): String {
         val base = if (chatMode) """
             You are StoryLoom, a friendly offline assistant. Answer clearly and helpfully.
@@ -88,7 +89,8 @@ object ContentFilter {
         } else {
             "The user is an adult. Mature themes are allowed when the user asks for them."
         }
-        val memory = if (summary.isNotBlank()) "\nThe story so far (summary of earlier scenes): $summary" else ""
-        return "$base$style\n$rating$memory"
+        val setup = if (bible.isNotBlank()) "\n\nSTORY SETUP (follow this):\n$bible" else ""
+        val memory = if (summary.isNotBlank()) "\n\nMAIN POINTS OF THE STORY SO FAR (stay consistent with these):\n$summary" else ""
+        return "$base$style\n$rating$setup$memory"
     }
 }

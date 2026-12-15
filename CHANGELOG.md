@@ -1,5 +1,16 @@
 # StoryLoom changelog
 
+## v2.1.0
+**Story setup with characters, main points memory, and talking.**
+- **Story setup** when you start a new story: add characters with their name and nature (brave, shy, funny…), plus age, looks or relation. Choose a genre, main idea and place. The AI follows these in every scene. Or just describe your story by voice or text and tap "Fill for me". You can edit it later from the story's menu (Characters & story setup).
+- **Main points memory**: the story keeps a short list of characters, places, important things, what happened and what is still open. It updates itself after every few scenes, and you can read or edit it from the story's menu. Long stories stay consistent.
+- **Talking (offline)**: tap the microphone to speak a scenario or question. It stops by itself when you pause. One-time voice model download: 148 MB.
+- **Hands-free mode** (headset icon in a story): it listens, writes the scene, reads it aloud and listens again, like a call.
+- **Voice commands**: "make it longer", "rewrite that scene", "read it again", "add a picture", "what are the main points", "add character Ravi, a funny shopkeeper", "stop", "stop listening", "new story", "new chat".
+- **Context 16384** option for very long stories (Settings › Speed).
+
+Update description: StoryLoom 2.1.0 adds story setup with characters, an editable main points memory, offline talking with hands-free mode, and a 16384 context option.
+
 ## v2.0.0
 **Any AI model, scene-by-scene stories, chat mode and read-aloud.**
 - New **AI models** screen (chip icon on the home screen): download Gemma 3 4B, Gemma 3 1B, Llama 3.2 3B or Qwen3 4B, or add any .gguf model from a Hugging Face link. Switch models any time; delete ones you don't need. Downloads continue in the background and check free space first.

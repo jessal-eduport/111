@@ -17,6 +17,9 @@ data class ChatMessage(
     val illustrations: List<Illustration> = emptyList(),
 )
 
+/** A character set up before (or during) a story. [nature] = personality; [details] = age, looks, relation. */
+data class StoryCharacter(val name: String, val nature: String = "", val details: String = "")
+
 data class Story(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "New story",
@@ -30,7 +33,31 @@ data class Story(
     val summary: String = "",
     /** How many messages the summary covers. */
     val summaryUpTo: Int = 0,
+    /** Story setup (all optional). */
+    val characters: List<StoryCharacter> = emptyList(),
+    val genre: String = "",
+    val mainIdea: String = "",
+    val setting: String = "",
+    /** True once the setup screen was saved or skipped. Older stories count as set up. */
+    val setupDone: Boolean = true,
 ) {
+    /** The fixed facts the AI must always follow (characters + basics), as plain text. */
+    val bible: String
+        get() = buildString {
+            if (characters.isNotEmpty()) {
+                append("Characters (always keep their names and nature):\n")
+                characters.forEach { c ->
+                    append("- ${c.name}")
+                    if (c.nature.isNotBlank()) append(": ${c.nature}")
+                    if (c.details.isNotBlank()) append(" (${c.details})")
+                    append("\n")
+                }
+            }
+            if (genre.isNotBlank()) append("Genre: $genre\n")
+            if (mainIdea.isNotBlank()) append("Main idea: $mainIdea\n")
+            if (setting.isNotBlank()) append("Setting: $setting\n")
+        }.trim()
+
     val isChat: Boolean get() = mode == MODE_CHAT
 
     companion object {
@@ -68,6 +95,10 @@ class StoryRepository(context: Context) {
         put("id", s.id); put("title", s.title); put("pinned", s.pinned)
         put("createdAt", s.createdAt); put("updatedAt", s.updatedAt)
         put("mode", s.mode); put("summary", s.summary); put("summaryUpTo", s.summaryUpTo)
+        put("genre", s.genre); put("idea", s.mainIdea); put("setting", s.setting); put("setupDone", s.setupDone)
+        put("chars", JSONArray().apply {
+            s.characters.forEach { c -> put(JSONObject().apply { put("n", c.name); put("k", c.nature); put("d", c.details) }) }
+        })
         put("messages", JSONArray().apply {
             s.messages.forEach { m ->
                 put(JSONObject().apply {
@@ -110,6 +141,16 @@ class StoryRepository(context: Context) {
             mode = o.optString("mode", Story.MODE_STORY),
             summary = o.optString("summary", ""),
             summaryUpTo = o.optInt("summaryUpTo", 0),
+            genre = o.optString("genre", ""),
+            mainIdea = o.optString("idea", ""),
+            setting = o.optString("setting", ""),
+            setupDone = o.optBoolean("setupDone", true),
+            characters = o.optJSONArray("chars")?.let { a ->
+                (0 until a.length()).map { i ->
+                    val c = a.getJSONObject(i)
+                    StoryCharacter(c.optString("n"), c.optString("k"), c.optString("d"))
+                }
+            } ?: emptyList(),
         )
     }
 }
