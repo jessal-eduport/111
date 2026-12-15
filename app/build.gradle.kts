@@ -76,5 +76,5 @@ dependencies {
 
     // llmedge (Apache-2.0): pictures (stable-diffusion.cpp / FLUX.2 Klein), any GGUF chat model
     // (llama.cpp) and Whisper speech-to-text.
-    implementation("io.github.aatricks:llmedge:0.4.7.2")
+    implementation("io.github.aatricks:llmedge:latest.release")
 }

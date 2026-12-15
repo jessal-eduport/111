@@ -35,7 +35,10 @@ jobs:
       - name: Build APK
         env:
           STORYLOOM_KEY_PASSWORD: ${{ secrets.STORYLOOM_KEY_PASSWORD }}
-        run: chmod +x gradlew && ./gradlew :app:assembleRelease --stacktrace
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew :app:assembleRelease --stacktrace 2>&1 | tee build.log
       - name: Rename APK
         run: |
           mkdir -p out
@@ -54,3 +57,11 @@ jobs:
           gh release create "$TAG" "out/StoryLoom-v${VERSION}.apk" --target "${{ github.sha }}" \
             --title "StoryLoom v${VERSION} (build ${{ github.run_number }})" \
             --notes "$NOTES" --repo "${{ github.repository }}"
+      - name: Publish build errors (so they can be read without a GitHub login)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo '```'; grep -E "^e: |error:|What went wrong|Could not|FAILURE|> " build.log | head -60; echo '```'; } > err.md
+          gh release create "storyloom-buildlog-${{ github.run_number }}" --prerelease --target "${{ github.sha }}" \
+            --title "StoryLoom build ${{ github.run_number }} FAILED (error log)" --notes-file err.md --repo "${{ github.repository }}"
