@@ -1,5 +1,10 @@
 # StoryLoom changelog
 
+## v2.2.2
+- The version name and version code are shown at the bottom of the home screen and Settings (for example "v2.2.2 (code 7)").
+
+Update description: StoryLoom 2.2.2 shows the version and version code at the bottom of the home screen.
+
 ## v2.2.1
 - **Answers the way you type**: new default language "Same as I type". Type plain English and it replies in plain English; type Malayalam, or Malayalam in English letters (Manglish), and it replies the same way.
 - **Simple words, always**: stronger rule against fancy or difficult words, with an example, and a hidden reminder on every message so it stays simple even in long stories.

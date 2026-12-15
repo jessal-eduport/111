@@ -48,6 +48,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** "v2.2.2 (code 7)", shown at the bottom of the home screen and Settings. */
+val APP_VERSION = "v${com.eduport.storyloom.BuildConfig.VERSION_NAME} (code ${com.eduport.storyloom.BuildConfig.VERSION_CODE})"
+
 /** Story text size chosen in Settings. */
 val LocalFontScale = staticCompositionLocalOf { 1f }
 
@@ -170,6 +173,7 @@ fun HomeScreen(ui: UiState, vm: AppViewModel, onSettings: () -> Unit, onModels: 
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (ui.modelState !is ModelDownloader.State.Ready) DownloadBanner(ui)
+            Box(Modifier.weight(1f)) { Column(Modifier.fillMaxSize()) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 leadingIcon = { Icon(Icons.Default.Search, null) },
@@ -222,6 +226,9 @@ fun HomeScreen(ui: UiState, vm: AppViewModel, onSettings: () -> Unit, onModels: 
                     }
                 }
             }
+            } }
+            Text("StoryLoom $APP_VERSION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, bottom = 6.dp, top = 2.dp))
         }
     }
 
@@ -871,7 +878,7 @@ fun SettingsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onModels: 
                 }
                 if (ui.engineStatus.isNotEmpty()) Text(ui.engineStatus)
             }
-            Text("StoryLoom ${com.eduport.storyloom.BuildConfig.VERSION_NAME} • works offline after setup", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+            Text("StoryLoom $APP_VERSION • works offline after setup", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
         }
     }
 
