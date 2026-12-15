@@ -495,10 +495,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         genJob?.cancel()
     }
 
+    /** "create a portrait of an old fisherman", "draw a picture of…" in a chat. */
+    private val imageAsk = Regex("^(please\\s+)?(create|draw|make|generate|paint|sketch|give me)\\b.*\\b(image|picture|photo|portrait|drawing|painting|sketch|wallpaper|illustration)s?\\b",
+        RegexOption.IGNORE_CASE)
+
     fun send(text: String) {
         val story = _ui.value.openStory ?: return
         val prompt = text.trim()
         if (prompt.isEmpty() || _ui.value.generating) return
+        if (story.isChat && !story.isCharacter && imageAsk.containsMatchIn(prompt)) return createImage(prompt)
         val filterOn = prefs.adultFilterOn
         val context = story.messages.takeLast(6).joinToString("\n") { it.text }
 
@@ -611,6 +616,62 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } else if (!storyMsg.blocked && !story.isChat) {
                     updateSummary(story.id)
                 }
+            }
+        }
+    }
+
+    /**
+     * Makes a picture from the user's own words (in a chat, or with the picture button). Portrait /
+     * landscape words set the shape; a style word (anime, sketch…) overrides the chosen style.
+     */
+    fun createImage(text: String) {
+        val story = _ui.value.openStory ?: return
+        val prompt = text.trim()
+        if (prompt.isEmpty() || _ui.value.generating || _ui.value.illustrating != null) return
+        val ill = illustrator
+        if (ill == null || !ill.modelsReady) return toast("Download the picture AI first: Settings › Pictures")
+        phoneTooHotOrLow()?.let { return toast(it) }
+        val filterOn = prefs.adultFilterOn
+        val userMsg = ChatMessage(fromUser = true, text = prompt)
+        val title = if (story.messages.none { it.fromUser }) prompt.split(" ").take(6).joinToString(" ").take(40) else story.title
+        if (ContentFilter.check(prompt, filterOn, "") is ContentFilter.Result.Blocked) {
+            val r = ContentFilter.check(prompt, filterOn, "") as ContentFilter.Result.Blocked
+            save(story.copy(title = title, messages = story.messages + userMsg + ChatMessage(false, r.reason, blocked = true)))
+            return
+        }
+        save(story.copy(title = title, messages = story.messages + userMsg, updatedAt = System.currentTimeMillis()))
+        val lower = prompt.lowercase()
+        val (w, h) = when {
+            listOf("portrait", "tall", "vertical", "phone wallpaper", "wallpaper").any { it in lower } -> 448 to 640
+            listOf("landscape", "wide", "horizontal", "banner").any { it in lower } -> 640 to 448
+            else -> 512 to 512
+        }
+        val named = PICTURE_STYLES.drop(1).firstOrNull { (name, _) -> name.lowercase() in lower }
+        val style = named?.second ?: PICTURE_STYLES.firstOrNull { it.first == prefs.pictureStyle }?.second?.ifBlank { null }
+            ?: "high quality illustration, beautiful lighting"
+        // What to draw: the request without "create a … of".
+        val subject = prompt.replace(Regex("^(please\\s+)?(create|draw|make|generate|paint|sketch|give me)\\s+(me\\s+)?(an?\\s+)?", RegexOption.IGNORE_CASE), "")
+        viewModelScope.launch {
+            try {
+                // Free the chat model's memory first (one heavy model at a time).
+                while (_ui.value.generating) delay(500)
+                engine.close()
+                _ui.update { it.copy(illustrating = "Drawing your picture…", illustrateProgress = 0f) }
+                val started = System.currentTimeMillis()
+                val path = ill.illustrate(subject, style, story.id, { step, total ->
+                    val secs = (System.currentTimeMillis() - started) / 1000
+                    _ui.update { it.copy(illustrating = "Drawing your picture • step $step of $total • ${secs}s",
+                        illustrateProgress = if (total > 0) step.toFloat() / total else 0f) }
+                }, w, h)
+                val shape = if (w > h) "landscape" else if (h > w) "portrait" else "square"
+                updateStory(story.id) { s ->
+                    s.copy(messages = s.messages + ChatMessage(false, "Here is your picture ($shape).",
+                        illustrations = listOf(Illustration(path, 0, subject))), updatedAt = System.currentTimeMillis())
+                }
+            } catch (t: Throwable) {
+                updateStory(story.id) { s -> s.copy(messages = s.messages + ChatMessage(false, "⚠ The picture couldn't be drawn: ${t.message}", blocked = true)) }
+            } finally {
+                _ui.update { it.copy(illustrating = null, illustrateProgress = 0f) }
             }
         }
     }

@@ -431,6 +431,11 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                     if (ui.generating) {
                         FilledIconButton(onClick = vm::stop) { Icon(Icons.Default.Stop, "Stop") }
                     } else {
+                        if (ui.pictureModelsReady && ui.illustrating == null) {
+                            IconButton(onClick = { vm.createImage(input); input = "" }, enabled = input.isNotBlank()) {
+                                Icon(Icons.Default.Image, "Make a picture of this")
+                            }
+                        }
                         FilledIconButton(onClick = { vm.send(input); input = "" }, enabled = input.isNotBlank()) {
                             Icon(Icons.AutoMirrored.Filled.Send, "Send")
                         }
@@ -449,6 +454,11 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                 item {
                     Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Default.AutoAwesome, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.secondary)
+                        if (story.isChat && !story.isCharacter && ui.pictureModelsReady) {
+                            Text("Tip: type “create a portrait of an old fisherman” (or tap the picture button) to get a picture.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.padding(bottom = 8.dp))
+                        }
                         if (story.isCharacter) {
                             Text("You're talking to ${story.characters.firstOrNull()?.name}.", style = MaterialTheme.typography.titleMedium)
                             Text("Ask how they feel, what they remember, or what they'll do next.")
@@ -736,7 +746,7 @@ private fun StoryText(text: String, illustrations: List<com.eduport.storyloom.da
                 )
                 illustrations.filter { it.afterParagraph == i }.forEach { il ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                        LocalImage(il.path, Modifier.fillMaxWidth(0.8f).aspectRatio(1f).clip(RoundedCornerShape(14.dp)))
+                        LocalImageFit(il.path, Modifier.fillMaxWidth(0.8f).clip(RoundedCornerShape(14.dp)))
                         Text(il.caption, style = MaterialTheme.typography.labelSmall, fontStyle = FontStyle.Italic,
                             color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(top = 4.dp).fillMaxWidth(0.8f))
                     }
@@ -744,6 +754,17 @@ private fun StoryText(text: String, illustrations: List<com.eduport.storyloom.da
             }
         }
     }
+}
+
+/** Shows a saved picture in its own shape (square, portrait or landscape). */
+@Composable
+fun LocalImageFit(path: String, modifier: Modifier) {
+    val bmp by produceState<ImageBitmap?>(null, path) {
+        value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path)?.asImageBitmap() }
+    }
+    val b = bmp
+    if (b != null) Image(b, null, modifier.aspectRatio(b.width.toFloat() / b.height.coerceAtLeast(1)), contentScale = ContentScale.Fit)
+    else Box(modifier.aspectRatio(1f).background(MaterialTheme.colorScheme.surfaceVariant))
 }
 
 @Composable

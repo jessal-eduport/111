@@ -1,5 +1,12 @@
 # StoryLoom changelog
 
+## v2.10.0
+- **Make a picture from your own words**: in a chat, type or say “create a portrait of an old fisherman” (or “draw a picture of…”), or type anything and tap the 🖼 picture button next to Send.
+- “portrait” makes a tall picture, “landscape” a wide one, otherwise square. Say a style (anime, pencil sketch, watercolor…) to use it for that picture; otherwise your chosen picture style is used.
+- Pictures are shown in their real shape, with drawing progress.
+
+Update description: StoryLoom 2.10.0 makes pictures from your own words in chat, in portrait, landscape or square.
+
 ## v2.9.0
 - **Picture style**: choose Auto (matches the story's mood), Realistic, Cartoon, Anime, Watercolor, Storybook, Comic, Oil painting, Pencil sketch, 3D or Pixel art (Settings › Pictures).
 - **See the drawing progress**: “Drawing picture 1 of 2 • step 3 of 4 • 25s” with a progress bar and percentage.

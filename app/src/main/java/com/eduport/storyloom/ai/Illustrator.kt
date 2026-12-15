@@ -86,11 +86,12 @@ class Illustrator(private val context: Context, scope: CoroutineScope) {
     suspend fun illustrate(
         prompt: String, style: String, storyId: String,
         onStep: (step: Int, total: Int) -> Unit = { _, _ -> },
+        width: Int = 512, height: Int = 512,
     ): String = withContext(Dispatchers.IO) {
         val request = Flux2Klein.bonsaiImageRequest(
             prompt = "$prompt. Style: $style, detailed illustration",
-            width = 512,
-            height = 512,
+            width = width,
+            height = height,
             steps = 4,
         )
         // Stream the drawing so each step can be shown on screen.
