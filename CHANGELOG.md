@@ -1,5 +1,15 @@
 # StoryLoom changelog
 
+## v3.4.0
+- **Story memory** (the face button at the top of a story): for every character it keeps a short character sketch (cruel, obedient, brave…), age and looks, what they are wearing, where they are, what they are doing now, jobs they left halfway (planting a mango tree by the well…), what they carry, how they feel, and how they feel about the others. It also remembers the place, time, weather and anything not finished yet.
+- The AI updates the story memory by itself after every scene (or every 2 scenes, or only when you tap Update now). Each new scene starts from exactly where things were: same clothes, same place, and characters go back to what they were doing.
+- A small strip above the typing box shows where and when the story is now. Tap any card to change it yourself.
+- Pictures use each character's looks and clothes, so they look the same every time.
+- Fix: characters typed on the Story setup screen were lost if you pressed Back or Skip. Back and Done now save them.
+- Voice: say "story memory" or "where is everyone" to hear it, or "update memory".
+
+Update description: StoryLoom 3.4.0 adds Story memory: each character's sketch, looks, clothes, place and unfinished work are remembered, so every scene continues correctly.
+
 ## v3.3.4
 - **Smoother scrolling while the AI writes**: if you are at the bottom, the page follows the new words little by little. If you scroll up to read, the page stays exactly where you are and no longer jumps up and down.
 

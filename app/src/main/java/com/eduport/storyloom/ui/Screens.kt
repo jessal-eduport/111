@@ -43,6 +43,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eduport.storyloom.ai.ModelDownloader
 import com.eduport.storyloom.data.ChatMessage
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.foundation.shape.CircleShape
+import com.eduport.storyloom.data.Story
 import com.eduport.storyloom.data.StoryCharacter
 import com.eduport.storyloom.data.StoryLength
 import kotlinx.coroutines.Dispatchers
@@ -305,6 +310,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
     var input by remember(story.id) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var showPoints by remember { mutableStateOf(false) }
+    var showMemory by remember { mutableStateOf(false) }
     // Voice typing: the words go into the box so they can be edited before sending.
     LaunchedEffect(ui.dictation?.first) {
         ui.dictation?.let { (_, t) -> input = (input.trimEnd() + " " + t).trim(); vm.dictationUsed() }
@@ -344,6 +350,9 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                     }
                 },
                 actions = {
+                    if (!story.isChat) IconButton(onClick = { showMemory = true }) {
+                        Icon(Icons.Default.Face, "Story memory: characters, looks, clothes, places")
+                    }
                     IconButton(onClick = { withMic { vm.setHandsFree(!ui.handsFree) } }) {
                         Icon(if (ui.handsFree) Icons.Default.HeadsetMic else Icons.Default.Headset,
                             if (ui.handsFree) "Hands-free on" else "Hands-free",
@@ -355,7 +364,9 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                             if (!story.isChat) {
                                 DropdownMenuItem(text = { Text("Characters & story setup") }, leadingIcon = { Icon(Icons.Default.Groups, null) },
                                     onClick = { menu = false; vm.editSetup() })
-                                DropdownMenuItem(text = { Text("Main points (story memory)") }, leadingIcon = { Icon(Icons.Default.Checklist, null) },
+                                DropdownMenuItem(text = { Text("Story memory (characters, looks, places)") }, leadingIcon = { Icon(Icons.Default.Face, null) },
+                                    onClick = { menu = false; showMemory = true })
+                                DropdownMenuItem(text = { Text("Main points (what happened)") }, leadingIcon = { Icon(Icons.Default.Checklist, null) },
                                     onClick = { menu = false; showPoints = true })
                                 DropdownMenuItem(text = { Text("What happens next? (ideas)") }, leadingIcon = { Icon(Icons.Default.Lightbulb, null) },
                                     onClick = { menu = false; vm.suggestNext() })
@@ -414,6 +425,26 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                                 label = { Text("Add ${c.name}" + if (c.nature.isNotBlank()) " (${c.nature.take(24)})" else "") })
                         }
                         IconButton(onClick = vm::dismissSuggestedChars) { Icon(Icons.Default.Close, "Dismiss") }
+                    }
+                }
+                if (!story.isChat && (!story.scene.isEmpty || ui.memoryBusyId == story.id)) {
+                    Surface(onClick = { showMemory = true }, color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+                        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (ui.memoryBusyId == story.id) {
+                                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Updating story memory…", style = MaterialTheme.typography.labelMedium)
+                            } else {
+                                Icon(Icons.Default.Place, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                Spacer(Modifier.width(6.dp))
+                                Text(listOf(story.scene.place, story.scene.time, story.scene.weather).filter { it.isNotBlank() }.joinToString("  •  "),
+                                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f))
+                                Text("${story.charStates.size} 👤", style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.outline)
+                            }
+                        }
                     }
                 }
                 if (ui.nextIdeas.isNotEmpty() && !busyHere) {
@@ -566,6 +597,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
     }
 
     if (showPoints) MainPointsDialog(story.summary, onSave = vm::setMainPoints, onDismiss = { showPoints = false })
+    if (showMemory) StoryMemorySheet(story, ui, vm, onDismiss = { showMemory = false })
     if (showChapter) {
         var title by remember { mutableStateOf("") }
         AlertDialog(
@@ -1352,12 +1384,18 @@ fun StorySetupScreen(ui: UiState, vm: AppViewModel) {
         if (d.setting.isNotBlank()) setting = d.setting
     }
 
+    // Back / Done keep what you typed (earlier versions threw it away unless you pressed Save).
+    val leave = {
+        val typed = chars.any { it.name.isNotBlank() } || genre.isNotBlank() || idea.isNotBlank() || setting.isNotBlank()
+        if (typed) vm.saveSetup(chars.toList(), genre, idea, setting) else vm.skipStorySetup()
+    }
+    androidx.activity.compose.BackHandler { leave() }
     Scaffold(
         topBar = {
             TopAppBar(
-                navigationIcon = { IconButton(onClick = vm::skipStorySetup) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = leave) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 title = { Text("Story setup") },
-                actions = { TextButton(onClick = vm::skipStorySetup) { Text("Skip") } },
+                actions = { TextButton(onClick = leave) { Text(if (chars.any { it.name.isNotBlank() }) "Done" else "Skip") } },
             )
         },
         bottomBar = {
@@ -1393,7 +1431,8 @@ fun StorySetupScreen(ui: UiState, vm: AppViewModel) {
             }
 
             SettingsCard("Characters") {
-                Text("Give each character a name and their nature, so they act the same in every scene.",
+                Text("Give each character a name and a short character sketch (cruel, obedient, brave, funny…), so they act the same in every scene. " +
+                    "As the story goes on, StoryLoom also remembers their looks, clothes and where they are (see Story memory in the chat).",
                     style = MaterialTheme.typography.bodySmall)
                 chars.forEachIndexed { i, c ->
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -1403,10 +1442,10 @@ fun StorySetupScreen(ui: UiState, vm: AppViewModel) {
                                     singleLine = true, modifier = Modifier.weight(1f))
                                 IconButton(onClick = { chars.removeAt(i) }) { Icon(Icons.Default.Delete, "Remove") }
                             }
-                            OutlinedTextField(c.nature, { chars[i] = c.copy(nature = it) }, label = { Text("Nature (brave, shy, funny…)") },
+                            OutlinedTextField(c.nature, { chars[i] = c.copy(nature = it) }, label = { Text("Character sketch / nature (cruel, obedient, brave…)") },
                                 modifier = Modifier.fillMaxWidth())
                             OutlinedTextField(c.details, { chars[i] = c.copy(details = it) },
-                                label = { Text("Age, looks or relation (optional)") }, modifier = Modifier.fillMaxWidth())
+                                label = { Text("Age, looks, clothes or relation (optional)") }, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -1757,4 +1796,147 @@ private fun ReadingVoiceSection(ui: UiState, vm: AppViewModel) {
     }
     Hint("For the most natural sound: tap “Get more natural voices”, choose Speech Services by Google, then " +
         "Install voice data › English (India) or English (US), and download the high-quality voice. It then works offline.")
+}
+
+
+// ======================= Story memory =======================
+
+/** Characters' sketch, looks, clothes, place, things and feelings + where and when the story is now. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StoryMemorySheet(story: Story, ui: UiState, vm: AppViewModel, onDismiss: () -> Unit) {
+    val chars = story.charStates.ifEmpty { story.characters.map { com.eduport.storyloom.data.CharState(it.name, who = it.nature, looks = it.details) } }
+    var editing by remember { mutableStateOf<Pair<String?, com.eduport.storyloom.data.CharState>?>(null) }
+    var editScene by remember { mutableStateOf(false) }
+    val busy = ui.memoryBusyId == story.id
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(bottom = 32.dp)) {
+            item {
+                Text("Story memory", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text("The AI remembers each character's nature, looks, clothes and where they are, so every scene continues correctly. " +
+                    "Tap a card to change anything.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { vm.updateMemory(story.id, force = true) }, enabled = !busy && !ui.generating) {
+                        if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
+                        else Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp)); Text(if (busy) "Updating…" else "Update now")
+                    }
+                    IconButton(onClick = { vm.speak("${story.id}#memory", vm.memoryAsSpeech(story)) }) {
+                        Icon(Icons.Default.VolumeUp, "Read aloud")
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("Update by itself:", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    listOf(1 to "After every scene", 2 to "Every 2 scenes", 0 to "Only when I tap").forEach { (n, label) ->
+                        FilterChip(selected = ui.memoryEvery == n, onClick = { vm.setMemoryEvery(n) }, label = { Text(label) })
+                    }
+                }
+                Text("After every scene is the most accurate. On a slow phone, it adds a short wait after each scene.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+            }
+            item {
+                Card(onClick = { editScene = true }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Place, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+                            Text("Where and when now", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Icon(Icons.Default.Edit, "Edit", Modifier.size(18.dp))
+                        }
+                        if (story.scene.isEmpty) Text("Fills in after the first scene.", style = MaterialTheme.typography.bodySmall)
+                        MemoryLine("Place", story.scene.place); MemoryLine("Time", story.scene.time)
+                        MemoryLine("Weather", story.scene.weather); MemoryLine("Not finished yet", story.scene.open)
+                    }
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Characters (${chars.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { editing = null to com.eduport.storyloom.data.CharState("") }) {
+                        Icon(Icons.Default.PersonAdd, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Add")
+                    }
+                }
+                if (chars.isEmpty()) Text("No characters yet. They are found after the first scene, or add one yourself.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            items(chars) { c ->
+                Card(onClick = { editing = c.name to c }) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(32.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center) {
+                                Text(c.name.take(1).uppercase(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(c.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                if (c.who.isNotBlank()) Text(c.who, style = MaterialTheme.typography.bodySmall, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                            }
+                            Icon(Icons.Default.Edit, "Edit", Modifier.size(18.dp))
+                        }
+                        MemoryLine("Looks", c.looks); MemoryLine("Wearing", c.wearing); MemoryLine("Now at", c.place); MemoryLine("Doing", c.doing); MemoryLine("Left halfway", c.unfinished)
+                        MemoryLine("Carrying", c.carrying); MemoryLine("Feeling", c.feeling); MemoryLine("With others", c.relations)
+                    }
+                }
+            }
+        }
+    }
+
+    editing?.let { (original, c) ->
+        var f by remember(original, c) { mutableStateOf(c) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(if (original == null) "Add character" else "Edit ${c.name}") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(f.name, { f = f.copy(name = it) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(f.who, { f = f.copy(who = it) }, label = { Text("Character sketch (cruel, obedient, brave…)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(f.looks, { f = f.copy(looks = it) }, label = { Text("Age and looks") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(f.wearing, { f = f.copy(wearing = it) }, label = { Text("Wearing now") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(f.place, { f = f.copy(place = it) }, label = { Text("Where they are now") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(f.doing, { f = f.copy(doing = it) }, label = { Text("Doing now (reading a book…)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(f.unfinished, { f = f.copy(unfinished = it) }, label = { Text("Left halfway (planting a mango tree by the well…)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(f.carrying, { f = f.copy(carrying = it) }, label = { Text("Carrying / owns") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(f.feeling, { f = f.copy(feeling = it) }, label = { Text("Feeling now / injuries") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(f.relations, { f = f.copy(relations = it) }, label = { Text("With others (loves, fears, hates…)") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.saveCharState(story, original, f); editing = null }, enabled = f.name.isNotBlank()) { Text("Save") } },
+            dismissButton = {
+                Row {
+                    if (original != null) TextButton(onClick = { vm.deleteCharState(story, original); editing = null }) { Text("Remove") }
+                    TextButton(onClick = { editing = null }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+
+    if (editScene) {
+        var sc by remember { mutableStateOf(story.scene) }
+        AlertDialog(
+            onDismissRequest = { editScene = false },
+            title = { Text("Where and when now") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(sc.place, { sc = sc.copy(place = it) }, label = { Text("Place") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(sc.time, { sc = sc.copy(time = it) }, label = { Text("Time (evening, day 2…)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(sc.weather, { sc = sc.copy(weather = it) }, label = { Text("Weather") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(sc.open, { sc = sc.copy(open = it) }, label = { Text("Not finished yet (secrets, dangers…)") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.saveScene(story, sc); editScene = false }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editScene = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun MemoryLine(label: String, value: String) {
+    if (value.isBlank()) return
+    Text(buildAnnotatedString {
+        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("$label: ") }
+        append(value)
+    }, style = MaterialTheme.typography.bodySmall)
 }

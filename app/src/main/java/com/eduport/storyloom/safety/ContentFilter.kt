@@ -108,6 +108,7 @@ object ContentFilter {
         language: String = "English",
         favourites: String = "",
         taught: String = "",
+        state: String = "",
     ): String {
         val base = if (chatMode) """
             You are StoryLoom, a friendly offline assistant. Answer clearly and helpfully.
@@ -134,7 +135,12 @@ object ContentFilter {
         val setup = if (bible.isNotBlank()) "\n\nSTORY SETUP (follow this):\n$bible" else ""
         val memory = if (summary.isNotBlank()) "\n\nMAIN POINTS OF THE STORY SO FAR (stay consistent with these):\n$summary" else ""
         val teach = if (taught.isNotBlank()) "\n\n$taught" else ""
-        return "$base$style\n$rating$setup$teach$memory$fav"
+        val now = if (state.isNotBlank() && !chatMode) "\n\nWHERE THINGS STAND NOW (continue from exactly here: each character starts in the same place, " +
+            "wearing the same clothes, looking the same and carrying the same things, unless the new scenario changes it; " +
+            "if a character was busy with something (reading a book, cooking…), they stay busy with it and go back to it after talking; " +
+            "a job left halfway (planting a tree, mending a net…) is finished later with exactly the same details (same tree, same place, same progress); " +
+            "remember the time of day and the weather):\n$state" else ""
+        return "$base$style\n$rating$setup$teach$memory$now$fav"
     }
 
     /** Talking to one character from a story. */

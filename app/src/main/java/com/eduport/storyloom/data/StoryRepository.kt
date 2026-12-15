@@ -24,6 +24,44 @@ data class ChatMessage(
 /** A character set up before (or during) a story. [nature] = personality; [details] = age, looks, relation. */
 data class StoryCharacter(val name: String, val nature: String = "", val details: String = "")
 
+/**
+ * Continuity notes for one character, kept up to date as the story goes on (story memory).
+ * Blank = not known yet.
+ */
+data class CharState(
+    val name: String,
+    val who: String = "",
+    val looks: String = "",
+    val wearing: String = "",
+    val place: String = "",
+    val carrying: String = "",
+    val feeling: String = "",
+    val relations: String = "",
+    /** What they are busy with (reading a book…), so they go back to it after talking. */
+    val doing: String = "",
+    /** Jobs started and left halfway, with details (which tree, where), to finish later the same way. */
+    val unfinished: String = "",
+) {
+    /** One compact line for the AI. */
+    fun line(): String = buildString {
+        append("- $name")
+        if (who.isNotBlank()) append(": $who")
+        listOf("looks" to looks, "wearing" to wearing, "now at" to place, "doing" to doing, "left halfway" to unfinished, "has" to carrying,
+            "feeling" to feeling, "with others" to relations)
+            .filter { it.second.isNotBlank() }.forEach { append(" | ${it.first}: ${it.second}") }
+    }
+}
+
+/** Where and when the story is right now. */
+data class SceneState(
+    val place: String = "",
+    val time: String = "",
+    val weather: String = "",
+    val open: String = "",
+) {
+    val isEmpty: Boolean get() = place.isBlank() && time.isBlank() && weather.isBlank() && open.isBlank()
+}
+
 data class Story(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "New story",
@@ -44,7 +82,24 @@ data class Story(
     val setting: String = "",
     /** True once the setup screen was saved or skipped. Older stories count as set up. */
     val setupDone: Boolean = true,
+    /** Story memory: how each character looks, what they wear, where they are… */
+    val charStates: List<CharState> = emptyList(),
+    val scene: SceneState = SceneState(),
+    /** How many messages the story memory covers. */
+    val stateUpTo: Int = 0,
 ) {
+    /** Story memory as plain text for the AI (kept short so it fits the model's memory). */
+    val stateText: String
+        get() = buildString {
+            if (!scene.isEmpty) {
+                if (scene.place.isNotBlank()) append("Place now: ${scene.place}\n")
+                if (scene.time.isNotBlank()) append("Time now: ${scene.time}\n")
+                if (scene.weather.isNotBlank()) append("Weather: ${scene.weather}\n")
+                if (scene.open.isNotBlank()) append("Not finished yet: ${scene.open}\n")
+            }
+            charStates.forEach { append(it.line().take(320)).append("\n") }
+        }.trim().take(2200)
+
     /** The fixed facts the AI must always follow (characters + basics), as plain text. */
     val bible: String
         get() = buildString {
@@ -103,6 +158,14 @@ class StoryRepository(context: Context) {
         put("createdAt", s.createdAt); put("updatedAt", s.updatedAt)
         put("mode", s.mode); put("summary", s.summary); put("summaryUpTo", s.summaryUpTo)
         put("genre", s.genre); put("idea", s.mainIdea); put("setting", s.setting); put("setupDone", s.setupDone)
+        put("stUp", s.stateUpTo)
+        put("scene", JSONObject().apply { put("p", s.scene.place); put("t", s.scene.time); put("w", s.scene.weather); put("o", s.scene.open) })
+        put("cst", JSONArray().apply {
+            s.charStates.forEach { c -> put(JSONObject().apply {
+                put("n", c.name); put("who", c.who); put("l", c.looks); put("w", c.wearing); put("p", c.place)
+                put("c", c.carrying); put("f", c.feeling); put("r", c.relations); put("d", c.doing); put("u", c.unfinished)
+            }) }
+        })
         put("chars", JSONArray().apply {
             s.characters.forEach { c -> put(JSONObject().apply { put("n", c.name); put("k", c.nature); put("d", c.details) }) }
         })
@@ -159,6 +222,17 @@ class StoryRepository(context: Context) {
                 (0 until a.length()).map { i ->
                     val c = a.getJSONObject(i)
                     StoryCharacter(c.optString("n"), c.optString("k"), c.optString("d"))
+                }
+            } ?: emptyList(),
+            stateUpTo = o.optInt("stUp", 0),
+            scene = o.optJSONObject("scene")?.let { sc ->
+                SceneState(sc.optString("p"), sc.optString("t"), sc.optString("w"), sc.optString("o"))
+            } ?: SceneState(),
+            charStates = o.optJSONArray("cst")?.let { a ->
+                (0 until a.length()).map { i ->
+                    val c = a.getJSONObject(i)
+                    CharState(c.optString("n"), c.optString("who"), c.optString("l"), c.optString("w"),
+                        c.optString("p"), c.optString("c"), c.optString("f"), c.optString("r"), c.optString("d"), c.optString("u"))
                 }
             } ?: emptyList(),
         )

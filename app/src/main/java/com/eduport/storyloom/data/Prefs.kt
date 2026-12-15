@@ -36,6 +36,11 @@ class Prefs(context: Context) {
         get() = false   // automatic pictures were removed at the user's request
         set(v) = sp.edit().putBoolean("auto_illustrate", v).apply()
 
+    /** Story memory update: every N scenes (1 or 2), or 0 = only when I tap "Update now". */
+    var memoryEvery: Int
+        get() = sp.getInt("memory_every", 1)
+        set(v) = sp.edit().putInt("memory_every", v.coerceIn(0, 2)).apply()
+
     var picturesPerStory: Int
         get() = sp.getInt("pictures_per_story", 2)
         set(v) = sp.edit().putInt("pictures_per_story", v.coerceIn(1, 4)).apply()

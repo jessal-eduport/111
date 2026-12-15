@@ -21,6 +21,7 @@ import com.eduport.storyloom.ai.PhoneReport
 import com.eduport.storyloom.ai.UpdateInfo
 import com.eduport.storyloom.ai.Updater
 import com.eduport.storyloom.ai.VoiceInput
+import com.eduport.storyloom.data.CharState
 import com.eduport.storyloom.data.ChatMessage
 import com.eduport.storyloom.data.Illustration
 import com.eduport.storyloom.data.KnowledgeItem
@@ -28,6 +29,7 @@ import com.eduport.storyloom.data.KnowledgeStore
 import com.eduport.storyloom.data.ModelCatalog
 import com.eduport.storyloom.data.ModelInfo
 import com.eduport.storyloom.data.Prefs
+import com.eduport.storyloom.data.SceneState
 import com.eduport.storyloom.data.Story
 import com.eduport.storyloom.data.StoryCharacter
 import com.eduport.storyloom.data.StoryLength
@@ -112,6 +114,9 @@ data class UiState(
     val setupBusy: Boolean = false,
     val nextIdeas: List<String> = emptyList(),
     val suggestedChars: List<StoryCharacter> = emptyList(),
+    /** Story id whose story memory is being updated right now. */
+    val memoryBusyId: String? = null,
+    val memoryEvery: Int = 1,
     val info: Pair<String, String>? = null,   // title + text shown in a dialog
     val busy: String? = null,                 // helper task status ("Thinking of ideas…")
     val storyLanguage: String = ContentFilter.AUTO_LANGUAGE,
@@ -188,6 +193,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             adultFilterOn = prefs.adultFilterOn,
             storyLength = prefs.storyLength,
             creativity = prefs.creativity,
+            memoryEvery = prefs.memoryEvery,
             autoIllustrate = prefs.autoIllustrate,
             picturesPerStory = prefs.picturesPerStory,
             useGpu = prefs.useGpu,
@@ -427,6 +433,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 characters = characters.filter { c -> c.name.isNotBlank() }
                     .map { c -> StoryCharacter(c.name.trim(), c.nature.trim(), c.details.trim()) },
+                // Story memory follows the setup: new characters are added, an edited sketch replaces the old one.
+                charStates = if (it.charStates.isEmpty()) it.charStates else {
+                    val list = it.charStates.toMutableList()
+                    characters.filter { c -> c.name.isNotBlank() }.forEach { c ->
+                        val i = list.indexOfFirst { s -> s.name.equals(c.name.trim(), true) }
+                        if (i < 0) list += CharState(c.name.trim(), who = c.nature.trim(), looks = c.details.trim())
+                        else if (c.nature.isNotBlank()) list[i] = list[i].copy(who = c.nature.trim())
+                    }
+                    list
+                },
                 genre = genre.trim(), mainIdea = idea.trim(), setting = setting.trim(), setupDone = true,
                 title = if (it.messages.isEmpty() && idea.isNotBlank()) idea.trim().split(" ").take(6).joinToString(" ").take(40) else it.title,
             )
@@ -490,7 +506,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun addCharacter(name: String, nature: String) {
         val id = _ui.value.openStoryId ?: return
         if (name.isBlank()) return
-        updateStory(id) { it.copy(characters = it.characters + StoryCharacter(name.trim(), nature.trim())) }
+        updateStory(id) { it.copy(characters = it.characters + StoryCharacter(name.trim(), nature.trim()),
+            charStates = if (it.charStates.isEmpty() || it.charStates.any { s -> s.name.equals(name.trim(), true) }) it.charStates
+                else it.charStates + CharState(name.trim(), who = nature.trim())) }
         engine.resetConversation()
         toast("Added ${name.trim()} to the characters")
     }
@@ -555,11 +573,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 phase = "Loading the AI (first time ~30–60 s)"
+                memoryJob?.let { j -> if (j.isActive) { phase = "Finishing the story memory"; j.join() } }
                 ensureEngine()
                 phase = "AI is reading your idea"
                 val taught = taughtFor(prompt, story)
                 val favs = favourites()
-                val key = "${taught.hashCode()}|${favs.hashCode()}|${story.id}|$filterOn|${prefs.storyLength}|${prefs.creativity}|${prefs.simpleEnglish}|${prefs.activeModelId}|${story.summaryUpTo}|${story.bible.hashCode()}|${story.summary.hashCode()}"
+                val key = "${taught.hashCode()}|${favs.hashCode()}|${story.id}|$filterOn|${prefs.storyLength}|${prefs.creativity}|${prefs.simpleEnglish}|${prefs.activeModelId}|${story.summaryUpTo}|${story.bible.hashCode()}|${story.summary.hashCode()}|${story.stateText.hashCode()}"
                 val recent = (if (story.summaryUpTo > 0) story.messages.drop(story.summaryUpTo) else story.messages)
                     .filter { !it.chapter }
                 var firstAt = 0L
@@ -571,7 +590,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             listOf(story.mainIdea, story.summary, taught).filter { it.isNotBlank() }.joinToString("\n"), prefs.storyLanguage)
                     } else ContentFilter.systemInstruction(
                         filterOn, prefs.storyLength.words, story.isChat, prefs.simpleEnglish, story.summary,
-                        if (story.isChat) "" else story.bible, prefs.storyLanguage, favs, taught),
+                        if (story.isChat) "" else story.bible, prefs.storyLanguage, favs, taught,
+                        if (story.isChat) "" else story.stateText),
                     history = recent,
                     userText = prompt + ContentFilter.styleReminder(prefs.storyLanguage, prefs.simpleEnglish),
                     temperature = prefs.creativity,
@@ -632,6 +652,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (false) {  // automatic pictures removed: pictures only when the user asks
                     illustrate(story.id, current.messages.size) // index of the new AI message
                 } else if (!storyMsg.blocked && !story.isChat) {
+                    updateMemory(story.id)
                     updateSummary(story.id)
                 }
             }
@@ -719,9 +740,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         "colours, dim lamp-lit, emotional). Then describe exactly $count key moments to illustrate, " +
                         "in story order, one line each, max 30 words, describing characters, setting and action. " +
                         "No numbering, no extra text." +
-                        (story.characters.filter { it.details.isNotBlank() || it.nature.isNotBlank() }.takeIf { it.isNotEmpty() }
-                            ?.joinToString("\n", "\nWhen a character appears, always describe them with these exact looks so they look the same in every picture:\n") {
-                                "${it.name}: ${it.details.ifBlank { it.nature }}" } ?: "") +
+                        lookNotes(story) +
                         "\n\nSTORY:\n${msg.text.take(6000)}"
                 ) }.lines().map { it.trim() }.filter { it.isNotEmpty() }
                 val autoStyle = reply.firstOrNull { it.startsWith("STYLE:", ignoreCase = true) }
@@ -1013,7 +1032,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val idx = story.messages.indexOfLast { it.fromUser }
         if (idx < 0) return
         val text = story.messages[idx].text
-        updateStory(story.id) { it.copy(messages = it.messages.take(idx)) }
+        updateStory(story.id) { it.copy(messages = it.messages.take(idx), stateUpTo = minOf(it.stateUpTo, idx)) }
         engine.resetConversation()
         send(text)
     }
@@ -1024,7 +1043,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.generating || newText.isBlank()) return
         if (story.messages.getOrNull(idx)?.fromUser != true) return
         updateStory(story.id) { it.copy(messages = it.messages.take(idx),
-            summaryUpTo = minOf(it.summaryUpTo, idx)) }
+            summaryUpTo = minOf(it.summaryUpTo, idx), stateUpTo = minOf(it.stateUpTo, idx)) }
         engine.resetConversation()
         send(newText.trim())
     }
@@ -1104,6 +1123,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val copy = story.copy(id = newId, title = "${story.title} (other path)", messages = msgs, pinned = false,
                 summary = if (story.summaryUpTo <= idx + 1) story.summary else "",
                 summaryUpTo = if (story.summaryUpTo <= idx + 1) story.summaryUpTo else 0,
+                stateUpTo = minOf(story.stateUpTo, idx + 1),
                 createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis())
             repo.save(copy)
             refresh(openId = newId)
@@ -1148,6 +1168,159 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .take(3)
             if (found.isNotEmpty() && _ui.value.openStoryId == storyId) _ui.update { it.copy(suggestedChars = found) }
         }
+    }
+
+    // ---------- Story memory: looks, clothes, place, things, feelings of each character ----------
+
+    private var memoryJob: Job? = null
+
+    /** Looks + clothes of each character, so pictures show them the same every time. */
+    fun lookNotes(story: Story): String {
+        val lines = story.charStates.filter { it.looks.isNotBlank() || it.wearing.isNotBlank() }
+            .map { c -> "${c.name}: " + listOf(c.looks, c.wearing.takeIf { w -> w.isNotBlank() }?.let { w -> "wearing $w" })
+                .filter { !it.isNullOrBlank() }.joinToString(", ") }
+            .ifEmpty { story.characters.filter { it.details.isNotBlank() || it.nature.isNotBlank() }
+                .map { "${it.name}: ${it.details.ifBlank { it.nature }}" } }
+        return if (lines.isEmpty()) "" else lines.joinToString("\n",
+            "\nWhen a character appears, always describe them with these exact looks and clothes so they look the same in every picture:\n")
+    }
+
+    /** First notes come from the story setup, so the memory is never empty for set-up characters. */
+    private fun seededStates(story: Story): List<CharState> =
+        if (story.charStates.isNotEmpty()) story.charStates
+        else story.characters.map { CharState(it.name, who = it.nature, looks = it.details) }
+
+    /**
+     * After each scene (or every 2 scenes), the AI re-reads the newest scenes and updates the story
+     * memory: who each character is, looks, clothes, where they are, what they carry, feelings…
+     */
+    fun updateMemory(storyId: String, force: Boolean = false) {
+        val story = _ui.value.stories.firstOrNull { it.id == storyId } ?: return
+        if (story.isChat) return
+        val every = prefs.memoryEvery
+        val newMsgs = story.messages.drop(story.stateUpTo.coerceAtMost(story.messages.size))
+            .filter { !it.blocked && !it.chapter }
+        val newScenes = newMsgs.count { !it.fromUser }
+        if (!force && (every == 0 || newScenes < every)) return
+        if (newScenes == 0) { if (force) toast("The story memory is already up to date"); return }
+        if (memoryJob?.isActive == true) return
+        if (_ui.value.generating) { if (force) toast("Wait until the AI finishes writing"); return }
+        val upTo = story.messages.size
+        memoryJob = viewModelScope.launch {
+            _ui.update { it.copy(memoryBusyId = storyId) }
+            try {
+                val old = seededStates(story)
+                val scenes = newMsgs.joinToString("\n\n") { (if (it.fromUser) "Scenario: " else "") + it.text }.takeLast(7000)
+                val oldNotes = buildString {
+                    val sc = story.scene
+                    append("SCENE\nPlace: ${sc.place}\nTime: ${sc.time}\nWeather: ${sc.weather}\nOpen: ${sc.open}\n")
+                    old.forEach { c ->
+                        append("CHARACTER: ${c.name}\nSketch: ${c.who}\nLooks: ${c.looks}\nWearing: ${c.wearing}\nPlace: ${c.place}\nDoing: ${c.doing}\nLeft halfway: ${c.unfinished}\n" +
+                            "Carrying: ${c.carrying}\nFeeling: ${c.feeling}\nWith others: ${c.relations}\n")
+                    }
+                }
+                val prompt = "You keep the continuity notes of a story, so the next scene can continue correctly. " +
+                    "Read the OLD NOTES and the NEW SCENES, then write the updated notes in exactly this format, " +
+                    "short phrases in simple words:\n" +
+                    "SCENE\nPlace: where the story is now\nTime: time of day, and which day\nWeather: weather now\n" +
+                    "Open: things not finished yet (a promise, a danger, a secret, a question)\n" +
+                    "CHARACTER: name\nSketch: character sketch in a few words, their nature (for example: cruel and proud / " +
+                    "obedient and shy / kind but stubborn) and who they are\nLooks: age, face, hair, body\n" +
+                    "Wearing: clothes and jewellery now\nPlace: where they are now\n" +
+                    "Doing: what they are busy with at the end of the scene (for example: reading a book, cooking), so they can go back to it\n" +
+                    "Left halfway: jobs they started earlier and did not finish, with the exact details (what, which one, where, how far done; for example: planting a mango sapling by the well, hole dug, sapling lying beside it). Keep it until the story says it is finished\nCarrying: things they hold or own now\n" +
+                    "Feeling: mood now, and any injury\nWith others: how they feel about the other characters\n" +
+                    "Repeat CHARACTER for each named character, at most 8, main characters first. Keep old details unless the " +
+                    "new scenes change them. Leave a line empty if it is not known. Write none when something is over (a job finished, nothing carried any more). Do not invent. No other text.\n\n" +
+                    (if (story.bible.isNotBlank()) "STORY SETUP:\n${story.bible}\n\n" else "") +
+                    "OLD NOTES:\n$oldNotes\nNEW SCENES:\n$scenes"
+                ensureEngine()
+                val out = guarded { engine.oneShot(prompt) }
+                val (scene, chars) = parseMemory(out, story.scene, old)
+                if (chars.isEmpty() && scene == story.scene) return@launch
+                updateStory(storyId) { it.copy(scene = scene, charStates = chars, stateUpTo = upTo) }
+                if (force) toast("Story memory updated")
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                if (force) toast("Couldn't update the story memory: ${t.message}")
+            } finally {
+                _ui.update { it.copy(memoryBusyId = null) }
+            }
+        }
+    }
+
+    /** Reads the AI's notes. Anything the AI left empty keeps its old value. */
+    private fun parseMemory(text: String, oldScene: SceneState, old: List<CharState>): Pair<SceneState, List<CharState>> {
+        // "" = not said (keep the old value); CLEAR = the AI says it is over (job finished, nothing carried).
+        val CLEAR = "\u0000"
+        fun clean(v: String) = v.trim().trim('*', '-', ' ').let {
+            when {
+                it.isEmpty() || it.equals("unknown", true) || it.equals("n/a", true) || it.equals("not known", true) -> ""
+                Regex("(?i)^(none|nothing|no|done|finished|none now)[.!]?$").matches(it) -> CLEAR
+                else -> it
+            }
+        }.take(200)
+        fun sc(v: String) = if (v == CLEAR) "" else v
+        var scene = oldScene
+        val found = mutableListOf<MutableMap<String, String>>()
+        var inScene = false
+        for (raw in text.lines()) {
+            val line = raw.trim().trimStart('-', '*', '#', ' ').replace("**", "")
+            if (line.isEmpty()) continue
+            val key = line.substringBefore(":", "").trim().lowercase()
+            val value = clean(line.substringAfter(":", ""))
+            when {
+                line.equals("SCENE", true) || key == "scene" -> { inScene = true }
+                key == "character" -> { inScene = false; if (value.isNotBlank() && value != CLEAR) found += mutableMapOf("name" to value.take(40)) }
+                inScene && value.isNotBlank() -> scene = when (key) {
+                    "place" -> scene.copy(place = sc(value))
+                    "time" -> scene.copy(time = sc(value))
+                    "weather" -> scene.copy(weather = sc(value))
+                    "open" -> scene.copy(open = sc(value))
+                    else -> scene
+                }
+                !inScene && found.isNotEmpty() && value.isNotBlank() -> found.last()[key] = value
+            }
+        }
+        val merged = old.toMutableList()
+        found.take(10).forEach { m ->
+            val name = m["name"].orEmpty()
+            val i = merged.indexOfFirst { it.name.equals(name, true) }
+            val base = if (i >= 0) merged[i] else CharState(name)
+            fun pick(k: String, cur: String) = m[k]?.takeIf { it.isNotBlank() }?.let { if (it == CLEAR) "" else it } ?: cur
+            val upd = base.copy(
+                who = pick("sketch", base.who), looks = pick("looks", base.looks), wearing = pick("wearing", base.wearing),
+                place = pick("place", base.place), carrying = pick("carrying", base.carrying),
+                feeling = pick("feeling", base.feeling), relations = pick("with others", base.relations),
+                doing = pick("doing", base.doing), unfinished = pick("left halfway", base.unfinished))
+            if (i >= 0) merged[i] = upd else if (merged.size < 10) merged += upd
+        }
+        return scene to merged
+    }
+
+    fun saveCharState(story: Story, original: String?, c: CharState) {
+        if (c.name.isBlank()) return
+        updateStory(story.id) { s ->
+            val list = seededStates(s).toMutableList()
+            val i = list.indexOfFirst { it.name == (original ?: c.name) }
+            if (i >= 0) list[i] = c.copy(name = c.name.trim()) else list += c.copy(name = c.name.trim())
+            s.copy(charStates = list)
+        }
+    }
+
+    fun deleteCharState(story: Story, name: String) =
+        updateStory(story.id) { s -> s.copy(charStates = seededStates(s).filterNot { it.name == name }) }
+
+    fun saveScene(story: Story, scene: SceneState) = updateStory(story.id) { it.copy(scene = scene) }
+
+    fun setMemoryEvery(n: Int) { prefs.memoryEvery = n; _ui.update { it.copy(memoryEvery = n) } }
+
+    /** What the story memory says, read aloud. */
+    fun memoryAsSpeech(story: Story): String {
+        val s = story.copy(charStates = seededStates(story))
+        if (s.stateText.isBlank()) return "The story memory is empty. It fills in after the first scene."
+        return s.stateText.replace(" | ", ". ").replace("- ", "").replace(":", ",")
     }
 
     fun acceptSuggestedChar(c: StoryCharacter) {
@@ -1669,6 +1842,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val lang = said.substringAfterLast(" to ").trim(' ', '.').replaceFirstChar { it.uppercase() }
                 if (lastAi >= 0) translate(lastAi, lang); again()
             }
+            t.contains("story memory") || t.contains("where is everyone") || t.contains("what are they wearing") ||
+                t.contains("character sketch") -> {
+                speak("${story.id}#memory", memoryAsSpeech(story), fromHandsFree = true)
+            }
+            t.contains("update memory") || t.contains("update the memory") -> { updateMemory(story.id, force = true); again() }
             t.contains("main points") -> {
                 speak("${story.id}#points", story.summary.ifBlank { "There are no main points yet. They appear after a few scenes." }, fromHandsFree = true)
             }
