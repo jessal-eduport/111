@@ -125,6 +125,11 @@ data class UiState(
     val lastCrash: String = "",
     val knowledge: List<KnowledgeItem> = emptyList(),
     val pictureStyle: String = "Auto",
+    val netUse: List<String> = emptyList(),   // what the internet is being used for right now
+    val voices: List<Pair<String, String>> = emptyList(),   // reading voices: name to label
+    val ttsVoice: String = "",
+    val ttsRate: Float = 0.95f,
+    val ttsPitch: Float = 1.0f,
     val showPhoneCheck: Boolean = false,      // first-run "your phone" card
     val locked: Boolean = false,
     val toast: String? = null,
@@ -189,6 +194,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             simpleEnglish = prefs.simpleEnglish,
             storyLanguage = prefs.storyLanguage,
             pictureStyle = prefs.pictureStyle,
+            ttsVoice = prefs.ttsVoice,
+            ttsRate = prefs.ttsRate,
+            ttsPitch = prefs.ttsPitch,
             fontScale = prefs.fontScale,
             theme = prefs.theme,
             hasPin = prefs.pinHash.isNotEmpty(),
@@ -213,6 +221,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         (up != null && up < 1f)) 1000 else 3000)
             }
         }
+        // Show when the internet is in use (downloads, update check).
+        viewModelScope.launch { com.eduport.storyloom.ai.NetUse.active.collect { n -> _ui.update { it.copy(netUse = n) } } }
         // Did the app die while the AI was running last time? Switch to safer settings.
         CrashGuard.checkOnStart(getApplication())?.let { what -> recoverFromCrash(what) }
         _ui.update { it.copy(lastCrash = CrashGuard.lastReport(getApplication()), knowledge = knowledgeStore.load()) }
@@ -938,9 +948,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         speakingForHandsFree = fromHandsFree
         val t = tts
         if (t == null) {
-            tts = TextToSpeech(getApplication()) { status ->
-                ttsReady = status == TextToSpeech.SUCCESS
-                if (ttsReady) speak(key, text, fromHandsFree) else toast("No text-to-speech voice found on this phone")
+            tts = newTts { ok ->
+                ttsReady = ok
+                if (ok) { applyVoice(tts!!); speak(key, text, fromHandsFree) } else toast("No text-to-speech voice found on this phone")
             }.also { e ->
                 e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(id: String?) {}
@@ -957,6 +967,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (!ttsReady) return
         t.stop()
+        applyVoice(t)
         // TextToSpeech has a length limit per call, so speak paragraph by paragraph.
         val parts = text.split(Regex("\n\\s*\n")).map { it.trim() }.filter { it.isNotEmpty() }
             .flatMap { it.chunked(3500) }
@@ -1394,8 +1405,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             var engineTts: TextToSpeech? = null
             try {
                 val ready = kotlinx.coroutines.CompletableDeferred<Boolean>()
-                engineTts = TextToSpeech(app) { ready.complete(it == TextToSpeech.SUCCESS) }
+                engineTts = newTts { ready.complete(it) }
                 if (!ready.await()) error("No text-to-speech voice on this phone")
+                applyVoice(engineTts)
                 val done = kotlinx.coroutines.CompletableDeferred<Unit>()
                 var finished = 0
                 engineTts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -1585,6 +1597,95 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 again()
             }
             else -> send(said)
+        }
+    }
+
+    // ---------- Reading voice ----------
+
+    /** Uses Google's speech engine when installed (much more natural than many phone defaults). */
+    private fun newTts(onReady: (Boolean) -> Unit): TextToSpeech {
+        val app = getApplication<Application>()
+        val google = "com.google.android.tts"
+        val hasGoogle = runCatching { app.packageManager.getPackageInfo(google, 0) }.isSuccess
+        return if (hasGoogle) TextToSpeech(app, { onReady(it == TextToSpeech.SUCCESS) }, google)
+        else TextToSpeech(app) { onReady(it == TextToSpeech.SUCCESS) }
+    }
+
+    /** Offline English voices, best first. */
+    private fun goodVoices(t: TextToSpeech): List<android.speech.tts.Voice> = runCatching {
+        t.voices.orEmpty()
+            .filter { it.locale.language == "en" && !it.isNetworkConnectionRequired &&
+                !it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+            .sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }
+                .thenByDescending { it.locale.country == "IN" }
+                .thenByDescending { it.locale.country == "US" || it.locale.country == "GB" })
+    }.getOrDefault(emptyList())
+
+    private fun applyVoice(t: TextToSpeech) {
+        runCatching {
+            val list = goodVoices(t)
+            val v = list.firstOrNull { it.name == prefs.ttsVoice } ?: list.firstOrNull()
+            if (v != null) t.voice = v
+            t.setSpeechRate(prefs.ttsRate)
+            t.setPitch(prefs.ttsPitch)
+        }
+    }
+
+    /** Fills the voice list for Settings › Talking. */
+    fun loadVoices() {
+        val t = tts
+        if (t != null && ttsReady) {
+            _ui.update { it.copy(voices = goodVoices(t).map { v -> v.name to voiceLabel(v) }) }
+            return
+        }
+        tts = newTts { ok ->
+            ttsReady = ok
+            val e = tts ?: return@newTts
+            if (ok) {
+                applyVoice(e)
+                _ui.update { it.copy(voices = goodVoices(e).map { v -> v.name to voiceLabel(v) }) }
+            }
+        }.also { e ->
+            e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) {
+                    if (id != "last") return
+                    _ui.update { it.copy(speakingKey = null) }
+                    if (speakingForHandsFree && _ui.value.handsFree) viewModelScope.launch { startListening() }
+                }
+                @Deprecated("Deprecated in Java") override fun onError(id: String?) { _ui.update { it.copy(speakingKey = null) } }
+            })
+        }
+    }
+
+    private fun voiceLabel(v: android.speech.tts.Voice): String {
+        val region = v.locale.displayCountry.ifBlank { v.locale.displayLanguage }
+        val q = when {
+            v.quality >= android.speech.tts.Voice.QUALITY_VERY_HIGH -> "very natural"
+            v.quality >= android.speech.tts.Voice.QUALITY_HIGH -> "natural"
+            else -> "basic"
+        }
+        val g = when {
+            v.name.contains("female", true) -> " • female"
+            v.name.contains("male", true) -> " • male"
+            else -> ""
+        }
+        return "English ($region) • $q$g • ${v.name.substringAfterLast('-').take(10)}"
+    }
+
+    fun setTtsVoice(name: String) { prefs.ttsVoice = name; _ui.update { it.copy(ttsVoice = name) }; testVoice() }
+    fun setTtsRate(v: Float) { prefs.ttsRate = v; _ui.update { it.copy(ttsRate = prefs.ttsRate) } }
+    fun setTtsPitch(v: Float) { prefs.ttsPitch = v; _ui.update { it.copy(ttsPitch = prefs.ttsPitch) } }
+    fun testVoice() = speak("voice-test-${System.nanoTime()}",
+        "Sona stepped back from Arjun. She took a slow breath. The air in the small room felt thick.")
+
+    /** Opens Android's voice settings, where better voices can be downloaded (then they work offline). */
+    fun openVoiceSettings() {
+        val app = getApplication<Application>()
+        runCatching {
+            app.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure {
+            runCatching { app.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
     }
 

@@ -31,6 +31,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -104,8 +108,21 @@ private fun Root(vm: AppViewModel) {
         )
     }
 
+    // A strip at the top while the internet is in use; otherwise everything is offline.
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
+    if (ui.netUse.isNotEmpty()) {
+        androidx.compose.material3.Surface(color = androidx.compose.material3.MaterialTheme.colorScheme.tertiaryContainer) {
+            androidx.compose.material3.Text(
+                "🌐 Using the internet: " + ui.netUse.distinct().joinToString(", "),
+                style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                modifier = Modifier.fillMaxWidth().statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
+    }
     // The lock covers the screens instead of replacing them, so file pickers and typed text survive it.
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().weight(1f)
+        .then(if (ui.netUse.isNotEmpty()) Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else Modifier)) {
     when {
         showLibrary -> {
             BackHandler { showLibrary = false }
@@ -144,5 +161,6 @@ private fun Root(vm: AppViewModel) {
         else -> HomeScreen(ui, vm, onSettings = { showSettings = true }, onModels = { showModels = true }, onLibrary = { showLibrary = true })
     }
     if (ui.locked) LockScreen(vm)
+    }
     }
 }

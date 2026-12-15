@@ -92,7 +92,7 @@ class StoryEngine(private val context: Context) : ChatEngine {
             val e = engine ?: error("Story model not loaded")
             // About 3 characters per token in English, ~1 in other scripts; the model holds 4096 tokens.
             val perToken = if (userText.count { it.code < 128 } >= userText.length * 0.7) 3 else 1
-            val maxChars = 4096 * perToken - 2048 * perToken - systemInstruction.length
+            val maxChars = 4096 * perToken - 2400 * perToken - systemInstruction.length
             if (conversationKey != key || conversation == null || charsInConversation + userText.length > maxChars) {
                 runCatching { conversation?.close() }
                 conversation = null
@@ -125,7 +125,7 @@ class StoryEngine(private val context: Context) : ChatEngine {
             try {
                 conv.sendMessageAsync(
                     userText,
-                    maxOutputToken = 2048,
+                    maxOutputToken = 2400,
                     thinkingConfig = ThinkingConfig(enableThinking = false),
                 ).collect { msg ->
                     val chunk = msg.toString()

@@ -85,7 +85,9 @@ object FileDownloader {
 
     internal fun anyActive() = tasks.values.any { it.job.isActive }
 
-    private suspend fun run(t: Task) {
+    private suspend fun run(t: Task) = NetUse.during("Downloading ${t.title}") { runInner(t) }
+
+    private suspend fun runInner(t: Task) {
         val part = partFile(t.dest)
         var attempt = 0
         var lastError = ""

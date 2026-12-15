@@ -3,7 +3,7 @@ package com.eduport.storyloom.data
 import android.content.Context
 
 enum class StoryLength(val label: String, val words: Int) {
-    SHORT("Short", 300), MEDIUM("Medium", 700), LONG("Long", 1200)
+    SHORT("Short", 500), MEDIUM("Medium", 1000), LONG("Long", 1500)
 }
 
 class Prefs(context: Context) {
@@ -71,6 +71,17 @@ class Prefs(context: Context) {
     var pictureStyle: String
         get() = sp.getString("picture_style", "Auto") ?: "Auto"
         set(v) = sp.edit().putString("picture_style", v).apply()
+
+    /** Reading voice ("" = best one picked automatically), speed and pitch. */
+    var ttsVoice: String
+        get() = sp.getString("tts_voice", "") ?: ""
+        set(v) = sp.edit().putString("tts_voice", v).apply()
+    var ttsRate: Float
+        get() = sp.getFloat("tts_rate", 0.95f)
+        set(v) = sp.edit().putFloat("tts_rate", v.coerceIn(0.5f, 1.6f)).apply()
+    var ttsPitch: Float
+        get() = sp.getFloat("tts_pitch", 1.0f)
+        set(v) = sp.edit().putFloat("tts_pitch", v.coerceIn(0.6f, 1.5f)).apply()
 
     /** Language the stories are written in. */
     var storyLanguage: String

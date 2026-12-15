@@ -975,6 +975,8 @@ private fun SettingsPageContent(page: SettingsPage, ui: UiState, vm: AppViewMode
                         ModelDownloader.State.Missing -> Button(onClick = vm::downloadVoiceModel) { Text("Download voice model (148 MB)") }
                     }
                     HorizontalDivider()
+                    ReadingVoiceSection(ui, vm)
+                    HorizontalDivider()
                     Text("Things you can say", style = MaterialTheme.typography.titleSmall)
                     listOf("“make it longer” / “rewrite that scene”", "“what happens next”", "“read it again”", "“add a picture”",
                         "“what are the main points”", "“add character Ravi, a funny shopkeeper”", "“new chapter”", "“talk to Arun”",
@@ -1638,4 +1640,34 @@ fun LibraryScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun ReadingVoiceSection(ui: UiState, vm: AppViewModel) {
+    LaunchedEffect(Unit) { vm.loadVoices() }
+    var open by remember { mutableStateOf(false) }
+    Text("Reading voice", style = MaterialTheme.typography.titleSmall)
+    val current = ui.voices.firstOrNull { it.first == ui.ttsVoice }?.second
+        ?: ui.voices.firstOrNull()?.second?.let { "Automatic: $it" } ?: "Phone default"
+    Box {
+        OutlinedButton(onClick = { open = true }, enabled = ui.voices.isNotEmpty()) {
+            Text(current, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            ui.voices.forEach { (name, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { open = false; vm.setTtsVoice(name) },
+                    leadingIcon = { if (name == ui.ttsVoice) Icon(Icons.Default.Check, null) })
+            }
+        }
+    }
+    Text("Speed: ${"%.2f".format(ui.ttsRate)}")
+    Slider(value = ui.ttsRate, onValueChange = vm::setTtsRate, valueRange = 0.6f..1.4f)
+    Text("Pitch: ${"%.2f".format(ui.ttsPitch)}")
+    Slider(value = ui.ttsPitch, onValueChange = vm::setTtsPitch, valueRange = 0.7f..1.3f)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = vm::testVoice) { Icon(Icons.Default.VolumeUp, null); Spacer(Modifier.width(4.dp)); Text("Test") }
+        OutlinedButton(onClick = vm::openVoiceSettings) { Text("Get more natural voices") }
+    }
+    Hint("For the most natural sound: tap “Get more natural voices”, choose Speech Services by Google, then " +
+        "Install voice data › English (India) or English (US), and download the high-quality voice. It then works offline.")
 }

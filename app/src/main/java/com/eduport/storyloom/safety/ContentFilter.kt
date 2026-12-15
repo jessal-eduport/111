@@ -67,15 +67,17 @@ object ContentFilter {
     /** Plain words, with an example, because small models love fancy prose. */
     /** Small models drift into flowery prose, so be very concrete: reader level, banned words, an example. */
     const val SIMPLE_RULE = "\n\nHOW TO WRITE (very important):\n" +
-        "- Write like you are telling the story to a friend, or to a 12-year-old. Use only everyday words that " +
-        "everyone knows.\n" +
-        "- Short sentences, mostly under 15 words. Simple, direct and clear.\n" +
-        "- No poetic, dramatic or fancy writing. Never use words like: ephemeral, ethereal, enveloped, quiescent, " +
-        "tapestry, symphony, labyrinth, myriad, palpable, testament, intricate, cascading, resonate, whispered secrets, " +
-        "a dance of, a sea of, unspoken, solace, respite, gossamer, luminous, cacophony, visceral, profound.\n" +
-        "- If a simpler word exists, use it: \"big\" not \"colossal\", \"sad\" not \"melancholy\", \"quiet\" not \"serene\".\n" +
-        "EXAMPLE. Bad: \"The brief respite of the apartment offered little solace as the ephemeral twilight enveloped the city.\" " +
-        "Good: \"She got home. The flat was quiet. It was getting dark outside, and she still felt bad.\""
+        "- Tell it like a good storyteller talking to a friend: warm, natural and flowing, in simple everyday words.\n" +
+        "- Let sentences flow and connect with words like and, so, but, then, while. Mix short and longer sentences. " +
+        "Do NOT write a row of tiny choppy sentences; that sounds robotic.\n" +
+        "- Use simple words everyone knows. Never use fancy or poetic words like: ephemeral, ethereal, enveloped, " +
+        "quiescent, tapestry, symphony, labyrinth, myriad, palpable, testament, intricate, cascading, resonate, " +
+        "solace, respite, gossamer, luminous, cacophony, visceral, profound.\n" +
+        "- Show real, everyday details: what people are doing with their hands, the place around them, small sounds and smells.\n" +
+        "EXAMPLE. Too fancy: \"The brief respite of the apartment offered little solace as twilight enveloped the city.\" " +
+        "Too choppy: \"She stepped back. She took a breath. The room felt small. She looked at him.\" " +
+        "Good: \"Arjun stood by the muddy river bank with his bag on his back, and Sona was there too, filling her pot " +
+        "with water and laughing at something her little brother had said.\""
 
     fun languageRule(language: String): String = when {
         language == AUTO_LANGUAGE ->
@@ -91,7 +93,7 @@ object ContentFilter {
         if (simple || language == AUTO_LANGUAGE) {
             append("\n\n(")
             if (language == AUTO_LANGUAGE) append("Reply in the same language and style as this message. ")
-            if (simple) append("Write in very simple everyday words, like talking to a friend. Short sentences. No fancy or poetic words.")
+            if (simple) append("Simple everyday words, flowing naturally like a storyteller talking to a friend. No fancy words, and no choppy little sentences.")
             append(")")
         }
     }
@@ -112,8 +114,10 @@ object ContentFilter {
             Never write sexual or romantic content involving anyone under 18, under any circumstances.
         """.trimIndent() else """
             You are StoryLoom. We are writing one continuing story together. Each message from the user
-            is the next scenario of the same story. Expand only that scenario into one vivid scene with
-            dialogue and feelings, about $words words. Keep the same characters, names, places and earlier
+            is the next scenario of the same story. Expand only that scenario into one full, rich scene of
+            at least $words words: describe the place, what each character does, says, thinks and feels,
+            small details and the build-up, with plenty of dialogue. Never cut it short or summarise;
+            turn even a one-line scenario into a long scene. Keep the same characters, names, places and earlier
             events. Do not end the story; stop at the end of the scene and wait for the next scenario.
             For the very first scene only, start with a short title on the first line. If the user asks
             for a change (longer, scarier, rewrite), rewrite the last scene. Write only the story, no

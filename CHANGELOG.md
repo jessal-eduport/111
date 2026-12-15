@@ -1,5 +1,15 @@
 # StoryLoom changelog
 
+## v3.2.0
+- **Picture library**: every picture you make, from all stories and chats, in one place (photo icon on the home screen). Tap one to see it big, **Save** it to the phone's Gallery (Pictures › StoryLoom), **Share**, **Open the story**, or **Delete**.
+- **Bigger scenes**: Medium is now about 1,000 words and Long about 1,500, and the AI is told to expand even a one-line idea into a full, rich scene.
+- **Stories flow naturally**: simple words, but told like a storyteller, not choppy robotic sentences.
+- **More natural reading voice**: uses Google's voices when available. Pick a voice (e.g. English India), set speed and pitch, and **Test** it in Settings › Talking. “Get more natural voices” opens Android's voice settings to download high-quality voices (then offline).
+- **Internet indicator**: a strip at the top shows when StoryLoom is using the internet (downloads, update check). The rest of the time it is offline.
+- Builds keep their downloaded packages between versions, so build failures from server limits are rare.
+
+Update description: StoryLoom 3.2.0 adds a picture library, bigger and more natural stories, a better reading voice, and an internet indicator.
+
 ## v3.1.0
 - **Picture library**: every picture you make, from all stories and chats, in one place (the photo icon on the home screen). Tap a picture to see it big, **Save** it to the phone's Gallery (Pictures › StoryLoom), **Share** it, **Open the story** it came from, or **Delete** it.
 

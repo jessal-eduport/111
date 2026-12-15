@@ -38,6 +38,11 @@ class Illustrator(private val context: Context, scope: CoroutineScope) {
      * with speed and time left. Retries by itself when the connection times out or drops.
      */
     suspend fun download(onProgress: (Float, String) -> Unit) = withContext(Dispatchers.IO) {
+        NetUse.start("Downloading the picture AI")
+        try { downloadInner(onProgress) } finally { NetUse.end("Downloading the picture AI") }
+    }
+
+    private suspend fun downloadInner(onProgress: (Float, String) -> Unit) {
         val specs = modelSpecs
         specs.forEachIndexed { i, spec ->
             val name = "Picture model ${i + 1} of ${specs.size}"

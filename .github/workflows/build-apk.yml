@@ -16,7 +16,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-          cache: gradle
+      # Keeps downloaded build packages between builds even when the version number changes,
+      # so Maven Central's "429 Too Many Requests" rarely matters.
+      - uses: gradle/actions/setup-gradle@v4
       - name: Read version
         run: |
           V=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)

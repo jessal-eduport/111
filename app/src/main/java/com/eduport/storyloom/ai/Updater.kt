@@ -32,7 +32,9 @@ class Updater(private val context: Context) {
         private set(v) = sp.edit().putLong("last_check", v).apply()
 
     /** Returns the newest release if it is newer than this app, else null. Throws on network errors. */
-    suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
+    suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) { NetUse.during("Checking for updates") { checkInner() } }
+
+    private fun checkInner(): UpdateInfo? = run {
         val conn = URL("https://api.github.com/repos/$REPO/releases?per_page=60").openConnection() as HttpURLConnection
         conn.setRequestProperty("Accept", "application/vnd.github+json")
         conn.connectTimeout = 15_000; conn.readTimeout = 20_000
@@ -55,7 +57,7 @@ class Updater(private val context: Context) {
                 best = UpdateInfo(version, build, apk.getString("browser_download_url"), r.optString("body").trim(), apk.optLong("size") / 1_048_576)
             }
         }
-        return@withContext best?.takeIf { isNewer(it.version, BuildConfig.VERSION_NAME) }
+        best?.takeIf { isNewer(it.version, BuildConfig.VERSION_NAME) }
     }
 
     /** Which version the downloaded file is, so an old download isn't installed by mistake. */
