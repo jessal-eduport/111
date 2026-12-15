@@ -119,8 +119,8 @@ private fun SetupCard(title: String, content: @Composable ColumnScope.() -> Unit
 }
 
 @Composable
-fun PictureModelsCard(ui: UiState, vm: AppViewModel) {
-    SetupCard("2. Picture AI (optional, ~3.7 GB)") {
+fun PictureModelsCard(ui: UiState, vm: AppViewModel, title: String = "2. Picture AI (optional, ~3.7 GB)") {
+    SetupCard(title) {
         Text("Draws pictures in between your stories. Each picture takes about 1–3 minutes on the tablet.")
         val d = ui.pictureDownload
         when {
@@ -700,185 +700,263 @@ fun LocalImage(path: String, modifier: Modifier) {
 
 // ======================= Settings =======================
 
+/** Settings sections. Phone: a list that opens each section. Tablet: list and section side by side. */
+enum class SettingsPage(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    MODELS("AI model & speed", Icons.Default.Memory),
+    WRITING("Story writing", Icons.Default.EditNote),
+    VOICE("Talking", Icons.Default.RecordVoiceOver),
+    PICTURES("Pictures", Icons.Default.Image),
+    SAFETY("Safety & app lock", Icons.Default.Shield),
+    LOOK("Look", Icons.Default.Palette),
+    BACKUP("Backup & restore", Icons.Default.Backup),
+    ABOUT("About", Icons.Default.Info),
+}
+
+private fun SettingsPage.subtitle(ui: UiState): String = when (this) {
+    SettingsPage.MODELS -> (ui.models.firstOrNull { it.info.id == ui.activeModelId }?.info?.name ?: "-") +
+        " • context ${ui.contextSize} • ${ui.threads} threads"
+    SettingsPage.WRITING -> "${ui.storyLength.label} scenes • ${ui.storyLanguage}" + if (ui.simpleEnglish) " • simple words" else ""
+    SettingsPage.VOICE -> when (ui.voiceModelState) {
+        ModelDownloader.State.Ready -> "Voice ready • hands-free and voice commands"
+        is ModelDownloader.State.Downloading -> "Downloading voice model…"
+        else -> "Voice model not downloaded"
+    }
+    SettingsPage.PICTURES -> if (ui.pictureModelsReady) "Ready • ${ui.picturesPerStory} per scene" +
+        (if (ui.autoIllustrate) " • automatic" else "") else "Picture AI not downloaded"
+    SettingsPage.SAFETY -> (if (ui.adultFilterOn) "18+ blocked" else "18+ allowed") + if (ui.hasPin) " • PIN lock on" else " • no lock"
+    SettingsPage.LOOK -> "Text ${(ui.fontScale * 100).toInt()}% • " + when (ui.theme) { "light" -> "Light"; "dark" -> "Dark"; else -> "Phone setting" }
+    SettingsPage.BACKUP -> "Save or restore all stories and pictures"
+    SettingsPage.ABOUT -> "StoryLoom $APP_VERSION"
+}
+
+/** True on tablets and big screens (and phones in landscape). */
+@Composable
+fun isWideScreen(minDp: Int = 720): Boolean = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= minDp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onModels: () -> Unit) {
-    var confirmOff by remember { mutableStateOf(false) }
-    var url by remember { mutableStateOf(ui.modelUrl) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importModel(it) } }
+    val wide = isWideScreen()
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    val shown = page ?: if (wide) SettingsPage.MODELS else null
+
+    if (!wide && page != null) androidx.activity.compose.BackHandler { page = null }
 
     Scaffold(topBar = {
         TopAppBar(
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            title = { Text("Settings") },
+            navigationIcon = {
+                IconButton(onClick = { if (!wide && page != null) page = null else onBack() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                }
+            },
+            title = { Text(if (!wide && page != null) page!!.title else "Settings") },
         )
     }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (wide) {
+            Row(Modifier.padding(pad).fillMaxSize()) {
+                SettingsList(ui, shown, Modifier.width(340.dp).fillMaxHeight()) { page = it }
+                VerticalDivider()
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    shown?.let { SettingsPageContent(it, ui, vm, onModels) }
+                }
+            }
+        } else {
+            Box(Modifier.padding(pad).fillMaxSize()) {
+                if (shown == null) SettingsList(ui, null, Modifier.fillMaxSize()) { page = it }
+                else SettingsPageContent(shown, ui, vm, onModels)
+            }
+        }
+    }
+}
 
-            SettingsCard("Content") {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Block 18+ content", style = MaterialTheme.typography.titleSmall)
-                        Text(if (ui.adultFilterOn) "On: adult and sexual content is blocked in stories and pictures."
-                             else "Off: no 18+ restriction.", style = MaterialTheme.typography.bodySmall)
+@Composable
+private fun SettingsList(ui: UiState, selected: SettingsPage?, modifier: Modifier, onOpen: (SettingsPage) -> Unit) {
+    LazyColumn(modifier, contentPadding = PaddingValues(vertical = 8.dp)) {
+        items(SettingsPage.entries) { p ->
+            val isSel = p == selected
+            ListItem(
+                headlineContent = { Text(p.title, fontWeight = FontWeight.Medium) },
+                supportingContent = { Text(p.subtitle(ui), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                leadingContent = {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center) {
+                        Icon(p.icon, null, tint = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer)
                     }
-                    Switch(checked = ui.adultFilterOn, onCheckedChange = { if (it) vm.setAdultFilter(true) else confirmOff = true })
-                }
-                Text("Sexual content involving minors is always blocked and can't be switched off.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-            }
+                },
+                trailingContent = { if (selected == null) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null) },
+                colors = if (isSel) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ListItemDefaults.colors(),
+                modifier = Modifier.clickable { onOpen(p) }.padding(horizontal = 8.dp).clip(RoundedCornerShape(16.dp)),
+            )
+        }
+    }
+}
 
-            SettingsCard("Story") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StoryLength.entries.forEach { l ->
-                        FilterChip(selected = ui.storyLength == l, onClick = { vm.setLength(l) }, label = { Text("${l.label} (~${l.words} words)") })
+@Composable
+private fun SettingRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun Hint(text: String) =
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+
+@Composable
+private fun SettingsPageContent(page: SettingsPage, ui: UiState, vm: AppViewModel, onModels: () -> Unit) {
+    var confirmOff by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (page) {
+                SettingsPage.MODELS -> {
+                    SettingsCard("AI model") {
+                        val active = ui.models.firstOrNull { it.info.id == ui.activeModelId }?.info
+                        Text("In use: ${active?.name ?: "-"}", style = MaterialTheme.typography.titleSmall)
+                        Text("Running on: ${ui.backend}", style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = onModels) { Icon(Icons.Default.Memory, null); Spacer(Modifier.width(6.dp)); Text("Download or switch") }
+                            OutlinedButton(onClick = vm::testAi) { Text("Test the AI") }
+                        }
+                        ui.testResult?.let {
+                            SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
+                        }
                     }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Simple words", style = MaterialTheme.typography.titleSmall)
-                        Text("Normal everyday words and short sentences, no fancy or difficult words", style = MaterialTheme.typography.bodySmall)
+                    SettingsCard("Speed") {
+                        Text("Memory (context size): ${ui.contextSize}")
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(2048, 4096, 8192, 16384).forEach { c ->
+                                FilterChip(selected = ui.contextSize == c, onClick = { vm.setContextSize(c) },
+                                    label = { Text(if (c == 4096) "$c (best)" else "$c") })
+                            }
+                        }
+                        Hint("Bigger remembers more but is slower. Use 8192 or 16384 for very long stories.")
+                        Text("CPU threads: ${ui.threads}")
+                        Slider(value = ui.threads.toFloat(), onValueChange = { vm.setThreads(it.toInt()) }, valueRange = 2f..8f, steps = 5)
+                        Hint("4 is usually fastest. These apply to downloaded (GGUF) models.")
                     }
-                    Switch(checked = ui.simpleEnglish, onCheckedChange = vm::setSimpleEnglish)
+                    BuiltInModelCard(ui, vm)
                 }
-                Text("Length of each scene")
-                Text("Creativity: ${"%.1f".format(ui.creativity)}")
-                Slider(value = ui.creativity, onValueChange = vm::setCreativity, valueRange = 0.3f..1.3f)
-            }
-
-            SettingsCard("Story language") {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    STORY_LANGUAGES.forEach { l -> FilterChip(selected = ui.storyLanguage == l, onClick = { vm.setStoryLanguage(l) }, label = { Text(l) }) }
-                }
-                Text("“Same as I type” (recommended): type plain English and it answers in plain English; type Malayalam, " +
-                    "or Malayalam in English letters (Manglish), and it answers the same way.",
-                    style = MaterialTheme.typography.bodySmall)
-                Text("English works best. Other languages work with Gemma 3 4B and Qwen3 4B, with simpler writing.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-            }
-
-            SettingsCard("Look") {
-                Text("Text size: ${(ui.fontScale * 100).toInt()}%")
-                Slider(value = ui.fontScale, onValueChange = vm::setFontScale, valueRange = 0.8f..1.6f, steps = 7)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("system" to "Phone setting", "light" to "Light", "dark" to "Dark").forEach { (k, label) ->
-                        FilterChip(selected = ui.theme == k, onClick = { vm.setTheme(k) }, label = { Text(label) })
+                SettingsPage.WRITING -> {
+                    SettingsCard("Scenes") {
+                        Text("Length of each scene")
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StoryLength.entries.forEach { l ->
+                                FilterChip(selected = ui.storyLength == l, onClick = { vm.setLength(l) }, label = { Text("${l.label} (~${l.words} words)") })
+                            }
+                        }
+                        SettingRow("Simple words", "Normal everyday words and short sentences, nothing fancy", ui.simpleEnglish, vm::setSimpleEnglish)
+                        Text("Creativity: ${"%.1f".format(ui.creativity)}")
+                        Slider(value = ui.creativity, onValueChange = vm::setCreativity, valueRange = 0.3f..1.3f)
+                        Hint("Lower = safer and more predictable. Higher = more surprising.")
                     }
-                }
-            }
-
-            SettingsCard("App lock") {
-                var pin by remember { mutableStateOf("") }
-                if (ui.hasPin) {
-                    Text("StoryLoom asks for your PIN when you open it.")
-                    OutlinedButton(onClick = vm::removePin) { Text("Turn off app lock") }
-                } else {
-                    Text("Lock StoryLoom with a PIN (useful when the 18+ block is off).", style = MaterialTheme.typography.bodySmall)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(8) }, label = { Text("New PIN") }, singleLine = true,
-                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
-                            modifier = Modifier.weight(1f))
-                        Button(onClick = { vm.setPin(pin); pin = "" }, enabled = pin.length >= 4) { Text("Set") }
-                    }
-                }
-            }
-
-            SettingsCard("Backup") {
-                val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> uri?.let(vm::exportBackup) }
-                val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importBackup) }
-                Text("Save all stories and pictures to one file (for a new phone, or before uninstalling). AI models are not included.",
-                    style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { saveLauncher.launch("StoryLoom backup ${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}.zip") }) { Text("Save backup") }
-                    OutlinedButton(onClick = { openLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) { Text("Restore") }
-                }
-                ui.busy?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            }
-
-            SettingsCard("Pictures") {
-                if (ui.pictureModelsReady) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Add pictures in between stories automatically", Modifier.weight(1f))
-                        Switch(checked = ui.autoIllustrate, onCheckedChange = vm::setAutoIllustrate)
-                    }
-                    Text("Pictures per story: ${ui.picturesPerStory}")
-                    Slider(value = ui.picturesPerStory.toFloat(), onValueChange = { vm.setPicturesPerStory(it.toInt()) },
-                        valueRange = 1f..4f, steps = 2)
-                }
-            }
-            PictureModelsCard(ui, vm)
-
-            SettingsCard("AI model") {
-                val active = ui.models.firstOrNull { it.info.id == ui.activeModelId }?.info
-                Text("In use: ${active?.name ?: "-"}", style = MaterialTheme.typography.titleSmall)
-                Button(onClick = onModels) { Icon(Icons.Default.Memory, null); Spacer(Modifier.width(6.dp)); Text("Download or switch AI models") }
-                Text("Running on: ${ui.backend}", style = MaterialTheme.typography.bodySmall)
-                Button(onClick = vm::testAi) { Text("Test the AI") }
-                ui.testResult?.let {
-                    SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
-                }
-            }
-
-            SettingsCard("Speed (downloaded GGUF models)") {
-                Text("Context size: ${ui.contextSize}")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(2048, 4096, 8192, 16384).forEach { c ->
-                        FilterChip(selected = ui.contextSize == c, onClick = { vm.setContextSize(c) },
-                            label = { Text(if (c == 4096) "$c (best)" else "$c") })
+                    SettingsCard("Language") {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            STORY_LANGUAGES.forEach { l -> FilterChip(selected = ui.storyLanguage == l, onClick = { vm.setStoryLanguage(l) }, label = { Text(l) }) }
+                        }
+                        Hint("“Same as I type” (recommended): type plain English and it answers in plain English; type Malayalam " +
+                            "or Manglish and it answers the same way. Other languages work best with Gemma 3 4B or Qwen3 4B.")
                     }
                 }
-                Text("Bigger remembers more but is slower. 4096 is the sweet spot; use 8192 or 16384 for very long stories.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-                Text("CPU threads: ${ui.threads}")
-                Slider(value = ui.threads.toFloat(), onValueChange = { vm.setThreads(it.toInt()) }, valueRange = 2f..8f, steps = 5)
-                Text("4 is usually fastest (the phone's 4 fast cores).",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-            }
-
-            SettingsCard("Talking (offline voice)") {
-                Text("Speak your scenarios and commands. Hands-free mode (headset icon in a story) listens, writes, reads the reply aloud and listens again.",
-                    style = MaterialTheme.typography.bodySmall)
-                when (val v = ui.voiceModelState) {
-                    ModelDownloader.State.Ready -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Voice model ready ✓", Modifier.weight(1f)); TextButton(onClick = vm::deleteVoiceModel) { Text("Delete") }
+                SettingsPage.VOICE -> SettingsCard("Offline voice") {
+                    Text("Speak your scenarios and commands. Hands-free mode (headset icon in a story) listens, writes, reads the reply aloud and listens again.",
+                        style = MaterialTheme.typography.bodySmall)
+                    when (val v = ui.voiceModelState) {
+                        ModelDownloader.State.Ready -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.CheckCircle, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp))
+                            Text("Voice model ready", Modifier.weight(1f)); TextButton(onClick = vm::deleteVoiceModel) { Text("Delete") }
+                        }
+                        is ModelDownloader.State.Downloading -> {
+                            LinearProgressIndicator(progress = { v.progress }, Modifier.fillMaxWidth())
+                            Text("${v.downloadedMb} of ${v.totalMb} MB")
+                        }
+                        is ModelDownloader.State.Failed -> {
+                            Text(v.reason, color = MaterialTheme.colorScheme.error)
+                            Button(onClick = vm::downloadVoiceModel) { Text("Retry") }
+                        }
+                        ModelDownloader.State.Missing -> Button(onClick = vm::downloadVoiceModel) { Text("Download voice model (148 MB)") }
                     }
-                    is ModelDownloader.State.Downloading -> {
-                        LinearProgressIndicator(progress = { v.progress }, Modifier.fillMaxWidth())
-                        Text("${v.downloadedMb} of ${v.totalMb} MB")
+                    HorizontalDivider()
+                    Text("Things you can say", style = MaterialTheme.typography.titleSmall)
+                    listOf("“make it longer” / “rewrite that scene”", "“what happens next”", "“read it again”", "“add a picture”",
+                        "“what are the main points”", "“add character Ravi, a funny shopkeeper”", "“new chapter”", "“talk to Arun”",
+                        "“translate to Malayalam”", "“stop” / “stop listening”", "“new story” / “new chat”").forEach { Hint("•  $it") }
+                }
+                SettingsPage.PICTURES -> {
+                    PictureModelsCard(ui, vm, "Picture AI (~3.7 GB)")
+                    if (ui.pictureModelsReady) SettingsCard("When to draw") {
+                        SettingRow("Automatic pictures", "Draw pictures after every scene", ui.autoIllustrate, vm::setAutoIllustrate)
+                        Text("Pictures per scene: ${ui.picturesPerStory}")
+                        Slider(value = ui.picturesPerStory.toFloat(), onValueChange = { vm.setPicturesPerStory(it.toInt()) }, valueRange = 1f..4f, steps = 2)
+                        Hint("Each picture takes 1–3 minutes. Pictures pause when the phone is hot or the battery is low.")
                     }
-                    is ModelDownloader.State.Failed -> {
-                        Text(v.reason, color = MaterialTheme.colorScheme.error)
-                        Button(onClick = vm::downloadVoiceModel) { Text("Retry") }
+                }
+                SettingsPage.SAFETY -> {
+                    SettingsCard("Content") {
+                        SettingRow("Block 18+ content",
+                            if (ui.adultFilterOn) "On: adult and sexual content is blocked in stories and pictures." else "Off: no 18+ restriction.",
+                            ui.adultFilterOn) { if (it) vm.setAdultFilter(true) else confirmOff = true }
+                        Hint("Sexual content involving minors is always blocked and can't be switched off.")
                     }
-                    ModelDownloader.State.Missing -> Button(onClick = vm::downloadVoiceModel) { Text("Download voice model (148 MB)") }
+                    SettingsCard("App lock") {
+                        var pin by remember { mutableStateOf("") }
+                        if (ui.hasPin) {
+                            Text("StoryLoom asks for your PIN when you open it.")
+                            OutlinedButton(onClick = vm::removePin) { Text("Turn off app lock") }
+                        } else {
+                            Hint("Lock StoryLoom with a PIN (useful when the 18+ block is off).")
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(8) }, label = { Text("New PIN") }, singleLine = true,
+                                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                                    modifier = Modifier.weight(1f))
+                                Button(onClick = { vm.setPin(pin); pin = "" }, enabled = pin.length >= 4) { Text("Set") }
+                            }
+                        }
+                    }
                 }
-                Text("Say things like: “make it longer”, “read it again”, “add a picture”, “what are the main points”, " +
-                    "“add character Ravi, a funny shopkeeper”, “stop”, “stop listening”, “new story”.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                SettingsPage.LOOK -> SettingsCard("Look") {
+                    Text("Story text size: ${(ui.fontScale * 100).toInt()}%")
+                    Slider(value = ui.fontScale, onValueChange = vm::setFontScale, valueRange = 0.8f..1.6f, steps = 7)
+                    Text("The sun went down. The village was quiet.", fontFamily = FontFamily.Serif,
+                        style = MaterialTheme.typography.bodyLarge.let { it.copy(fontSize = it.fontSize * ui.fontScale) })
+                    HorizontalDivider()
+                    Text("Theme")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("system" to "Phone setting", "light" to "Light", "dark" to "Dark").forEach { (k, label) ->
+                            FilterChip(selected = ui.theme == k, onClick = { vm.setTheme(k) }, label = { Text(label) })
+                        }
+                    }
+                }
+                SettingsPage.BACKUP -> SettingsCard("Backup & restore") {
+                    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> uri?.let(vm::exportBackup) }
+                    val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importBackup) }
+                    Text("Save all stories and pictures to one file, for a new phone or before uninstalling. AI models are not included.",
+                        style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { saveLauncher.launch("StoryLoom backup ${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}.zip") }) {
+                            Icon(Icons.Default.Save, null); Spacer(Modifier.width(6.dp)); Text("Save backup")
+                        }
+                        OutlinedButton(onClick = { openLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) {
+                            Icon(Icons.Default.Restore, null); Spacer(Modifier.width(6.dp)); Text("Restore")
+                        }
+                    }
+                    ui.busy?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+                SettingsPage.ABOUT -> SettingsCard("About StoryLoom") {
+                    Text("Version $APP_VERSION", style = MaterialTheme.typography.titleSmall)
+                    Text("Your own offline story and chat AI. After the AI models are downloaded, everything runs on this device; nothing is sent to the internet.",
+                        style = MaterialTheme.typography.bodySmall)
+                    Hint("Models: Gemma (Gemma Terms of Use), Llama 3.2 (Llama Community Licence), Qwen (Qwen licence), FLUX.2 Klein, Whisper (MIT). Runtimes: LiteRT-LM, llmedge / llama.cpp / whisper.cpp / stable-diffusion.cpp.")
+                }
             }
-
-            SettingsCard("Built-in model (Gemma 4 E2B)") {
-                val s = ui.models.firstOrNull { it.info.isBuiltin }?.state ?: ModelDownloader.State.Missing
-                Text(when (s) {
-                    ModelDownloader.State.Ready -> "Downloaded ✓"
-                    is ModelDownloader.State.Downloading -> "Downloading ${(s.progress * 100).toInt()}%"
-                    is ModelDownloader.State.Failed -> s.reason
-                    ModelDownloader.State.Missing -> "Not downloaded"
-                })
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Use GPU (faster on some tablets, may hang on others)", Modifier.weight(1f))
-                    Switch(checked = ui.useGpu, onCheckedChange = vm::setUseGpu)
-                }
-                OutlinedTextField(url, { url = it }, label = { Text("Model download link") }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { vm.setModelUrl(url); vm.startModelDownload() }) { Text("Download again") }
-                    OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import file") }
-                    TextButton(onClick = vm::deleteStoryModel) { Text("Delete") }
-                }
-                if (ui.engineStatus.isNotEmpty()) Text(ui.engineStatus)
-            }
-            Text("StoryLoom $APP_VERSION • works offline after setup", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
         }
     }
 
@@ -890,6 +968,45 @@ fun SettingsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onModels: 
             confirmButton = { TextButton(onClick = { vm.setAdultFilter(false); confirmOff = false }) { Text("Turn off") } },
             dismissButton = { TextButton(onClick = { confirmOff = false }) { Text("Keep on") } },
         )
+    }
+}
+
+@Composable
+private fun BuiltInModelCard(ui: UiState, vm: AppViewModel) {
+    var url by remember { mutableStateOf(ui.modelUrl) }
+    var open by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importModel(it) } }
+    SettingsCard("Built-in model (Gemma 4 E2B)") {
+        val s = ui.models.firstOrNull { it.info.isBuiltin }?.state ?: ModelDownloader.State.Missing
+        Text(when (s) {
+            ModelDownloader.State.Ready -> "Downloaded ✓"
+            is ModelDownloader.State.Downloading -> "Downloading ${(s.progress * 100).toInt()}%"
+            is ModelDownloader.State.Failed -> s.reason
+            ModelDownloader.State.Missing -> "Not downloaded"
+        })
+        SettingRow("Use GPU", "Faster on some devices, may hang on others", ui.useGpu, vm::setUseGpu)
+        TextButton(onClick = { open = !open }) { Text(if (open) "Hide advanced" else "Advanced: download link, import, delete") }
+        if (open) {
+            OutlinedTextField(url, { url = it }, label = { Text("Model download link") }, modifier = Modifier.fillMaxWidth())
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.setModelUrl(url); vm.startModelDownload() }) { Text("Download again") }
+                OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Import file") }
+                TextButton(onClick = vm::deleteStoryModel) { Text("Delete") }
+            }
+        }
+        if (ui.engineStatus.isNotEmpty()) Text(ui.engineStatus)
+    }
+}
+
+/** Right-hand side on tablets when no story is open. */
+@Composable
+fun EmptyStoryPane() {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLowest), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Default.AutoStories, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(Modifier.height(8.dp))
+            Text("Open a story, or start a new one", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.outline)
+        }
     }
 }
 

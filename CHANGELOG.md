@@ -1,5 +1,12 @@
 # StoryLoom changelog
 
+## v2.3.0
+- **New Settings layout**: clear sections with icons (AI model & speed, Story writing, Talking, Pictures, Safety & app lock, Look, Backup & restore, About). Each shows a short summary of its current settings; tap to open.
+- **Adapts to phone and tablet**: on a phone, Settings is a list that opens each section. On a tablet (or wide screen), the list and the section sit side by side, and the story list stays on the left while a story is open on the right.
+- Advanced options for the built-in model are tucked away under "Advanced". Text-size preview in Look. Full list of voice commands in Talking.
+
+Update description: StoryLoom 2.3.0 has a cleaner Settings screen with icons and sections, and a side-by-side layout on tablets.
+
 ## v2.2.2
 - The version name and version code are shown at the bottom of the home screen and Settings (for example "v2.2.2 (code 7)").
 

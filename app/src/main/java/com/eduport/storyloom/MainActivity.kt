@@ -24,6 +24,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.eduport.storyloom.ai.ModelDownloader
 import com.eduport.storyloom.ui.AppViewModel
 import com.eduport.storyloom.ui.ChatScreen
+import com.eduport.storyloom.ui.EmptyStoryPane
+import com.eduport.storyloom.ui.isWideScreen
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.eduport.storyloom.ui.HomeScreen
 import com.eduport.storyloom.ui.LocalFontScale
 import com.eduport.storyloom.ui.LockScreen
@@ -92,6 +102,19 @@ private fun Root(vm: AppViewModel) {
         ui.openStory?.let { !it.isChat && !it.setupDone } == true -> {
             BackHandler { vm.skipStorySetup() }
             StorySetupScreen(ui, vm)
+        }
+        // Tablets / big screens: story list on the left, the open story on the right.
+        isWideScreen(840) -> Row(Modifier.fillMaxSize()) {
+            Box(Modifier.width(380.dp).fillMaxHeight()) {
+                HomeScreen(ui, vm, onSettings = { showSettings = true }, onModels = { showModels = true })
+            }
+            VerticalDivider()
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                if (ui.openStory != null) {
+                    BackHandler { vm.openStory(null) }
+                    ChatScreen(ui, vm, onBack = { vm.openStory(null) }, onSettings = { showSettings = true })
+                } else EmptyStoryPane()
+            }
         }
         ui.openStory != null -> {
             BackHandler { vm.openStory(null) }
