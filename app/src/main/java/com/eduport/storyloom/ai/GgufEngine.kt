@@ -1,7 +1,7 @@
 package com.eduport.storyloom.ai
 
 import com.eduport.storyloom.data.ChatMessage
-import io.aatricks.llmedge.SmolLM
+import io.aatricks.llmedge.text.runtime.SmolLM
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -15,7 +15,7 @@ import java.io.File
  * Runs any GGUF model with llama.cpp (via llmedge's SmolLM). CPU only; context size and thread
  * count come from Settings (defaults 4096 and 4, which kept PocketPal fast on the Poco X6).
  */
-@Suppress("DEPRECATION")
+
 class GgufEngine : ChatEngine {
 
     private var llm: SmolLM? = null
