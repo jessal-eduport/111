@@ -15,6 +15,10 @@ data class ChatMessage(
     val blocked: Boolean = false,
     val time: Long = System.currentTimeMillis(),
     val illustrations: List<Illustration> = emptyList(),
+    /** Starred as a favourite scene: the AI copies the style of favourites. */
+    val starred: Boolean = false,
+    /** A chapter divider ("Chapter 2: The cave"), not a scene. */
+    val chapter: Boolean = false,
 )
 
 /** A character set up before (or during) a story. [nature] = personality; [details] = age, looks, relation. */
@@ -58,11 +62,14 @@ data class Story(
             if (setting.isNotBlank()) append("Setting: $setting\n")
         }.trim()
 
-    val isChat: Boolean get() = mode == MODE_CHAT
+    val isChat: Boolean get() = mode == MODE_CHAT || mode == MODE_CHARACTER
+    /** Talking to one character from a story (characters[0]). */
+    val isCharacter: Boolean get() = mode == MODE_CHARACTER
 
     companion object {
         const val MODE_STORY = "story"
         const val MODE_CHAT = "chat"
+        const val MODE_CHARACTER = "character"
     }
 
     val preview: String
@@ -103,6 +110,7 @@ class StoryRepository(context: Context) {
             s.messages.forEach { m ->
                 put(JSONObject().apply {
                     put("u", m.fromUser); put("t", m.text); put("b", m.blocked); put("time", m.time)
+                    put("s", m.starred); put("ch", m.chapter)
                     put("img", JSONArray().apply {
                         m.illustrations.forEach { il ->
                             put(JSONObject().apply {
@@ -125,6 +133,8 @@ class StoryRepository(context: Context) {
                 text = m.getString("t"),
                 blocked = m.optBoolean("b"),
                 time = m.optLong("time"),
+                starred = m.optBoolean("s"),
+                chapter = m.optBoolean("ch"),
                 illustrations = (0 until imgs.length()).map { j ->
                     val o2 = imgs.getJSONObject(j)
                     Illustration(o2.getString("p"), o2.optInt("a"), o2.optString("c"))

@@ -48,6 +48,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Story text size chosen in Settings. */
+val LocalFontScale = staticCompositionLocalOf { 1f }
+
+val MOODS = listOf("funny", "scary", "sad", "romantic", "exciting", "calm")
+val LANGUAGES = listOf("English", "Malayalam", "Hindi", "Tamil", "Kannada", "Telugu", "Arabic")
+
 // ======================= Setup (first install) =======================
 
 @Composable
@@ -277,6 +283,8 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
     var input by remember(story.id) { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
     var showPoints by remember { mutableStateOf(false) }
+    var showChapter by remember { mutableStateOf(false) }
+    var showTalkTo by remember { mutableStateOf(false) }
     val withMic = rememberMicPermission(vm)
     val listState = rememberLazyListState()
     val itemCount = story.messages.size + (if (ui.generating) 1 else 0)
@@ -311,7 +319,17 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                                     onClick = { menu = false; vm.editSetup() })
                                 DropdownMenuItem(text = { Text("Main points (story memory)") }, leadingIcon = { Icon(Icons.Default.Checklist, null) },
                                     onClick = { menu = false; showPoints = true })
+                                DropdownMenuItem(text = { Text("What happens next? (ideas)") }, leadingIcon = { Icon(Icons.Default.Lightbulb, null) },
+                                    onClick = { menu = false; vm.suggestNext() })
+                                DropdownMenuItem(text = { Text("Start a new chapter") }, leadingIcon = { Icon(Icons.Default.Bookmark, null) },
+                                    onClick = { menu = false; showChapter = true })
+                                DropdownMenuItem(text = { Text("Check the story for mistakes") }, leadingIcon = { Icon(Icons.Default.FactCheck, null) },
+                                    onClick = { menu = false; vm.checkConsistency() })
+                                DropdownMenuItem(text = { Text("Talk to a character") }, leadingIcon = { Icon(Icons.Default.RecordVoiceOver, null) },
+                                    onClick = { menu = false; showTalkTo = true })
                             }
+                            DropdownMenuItem(text = { Text("Make an audio book") }, leadingIcon = { Icon(Icons.Default.Headphones, null) },
+                                onClick = { menu = false; vm.makeAudioBook() })
                             DropdownMenuItem(text = { Text("Export as PDF") }, leadingIcon = { Icon(Icons.Default.PictureAsPdf, null) },
                                 onClick = { menu = false; Exporter.sharePdf(ctx, story) })
                             DropdownMenuItem(text = { Text("Export as text") }, leadingIcon = { Icon(Icons.Default.IosShare, null) },
@@ -335,11 +353,42 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                 if (ui.illustrating != null) {
                     LinearProgressIndicator(progress = { ui.illustrateProgress }, Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                 }
-                if (story.messages.isNotEmpty() && !ui.generating && !story.isChat) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Continue the story", "Make that scene longer", "Rewrite that scene").forEach { q ->
-                            SuggestionChip(onClick = { vm.send(q) }, label = { Text(q) })
+                ui.busy?.let { b ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp)); Text(b, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (ui.suggestedChars.isNotEmpty() && !story.isChat) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("New characters:", style = MaterialTheme.typography.labelMedium)
+                        ui.suggestedChars.forEach { c ->
+                            AssistChip(onClick = { vm.acceptSuggestedChar(c) }, leadingIcon = { Icon(Icons.Default.PersonAdd, null, Modifier.size(18.dp)) },
+                                label = { Text("Add ${c.name}" + if (c.nature.isNotBlank()) " (${c.nature.take(24)})" else "") })
                         }
+                        IconButton(onClick = vm::dismissSuggestedChars) { Icon(Icons.Default.Close, "Dismiss") }
+                    }
+                }
+                if (ui.nextIdeas.isNotEmpty() && !ui.generating) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Ideas for the next scene (tap one):", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                            IconButton(onClick = vm::clearIdeas) { Icon(Icons.Default.Close, "Close ideas") }
+                        }
+                        ui.nextIdeas.forEach { idea ->
+                            SuggestionChip(onClick = { vm.clearIdeas(); vm.send(idea) }, label = { Text(idea) })
+                        }
+                    }
+                }
+                if (story.messages.isNotEmpty() && !ui.generating && !story.isChat && ui.nextIdeas.isEmpty()) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SuggestionChip(onClick = { vm.send("Continue the story") }, label = { Text("Continue") })
+                        SuggestionChip(onClick = { vm.suggestNext() }, label = { Text("💡 What happens next?") })
+                        SuggestionChip(onClick = { vm.sceneAction("longer") }, label = { Text("Longer") })
+                        SuggestionChip(onClick = { vm.sceneAction("shorter") }, label = { Text("Shorter") })
+                        SuggestionChip(onClick = { vm.sceneAction("rewrite") }, label = { Text("Rewrite") })
                     }
                 }
                 VoiceBar(ui, vm)
@@ -352,6 +401,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                     OutlinedTextField(
                         value = input, onValueChange = { input = it },
                         placeholder = { Text(when {
+                            story.isCharacter -> "Say something to ${story.characters.firstOrNull()?.name ?: "them"}…"
                             story.isChat -> "Ask anything…"
                             story.messages.isEmpty() -> "Describe the first scenario…"
                             else -> "Next scenario, or ask for a change…"
@@ -380,7 +430,10 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                 item {
                     Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Default.AutoAwesome, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.secondary)
-                        if (story.isChat) {
+                        if (story.isCharacter) {
+                            Text("You're talking to ${story.characters.firstOrNull()?.name}.", style = MaterialTheme.typography.titleMedium)
+                            Text("Ask how they feel, what they remember, or what they'll do next.")
+                        } else if (story.isChat) {
                             Text("Ask me anything. Everything stays on this phone.", style = MaterialTheme.typography.titleMedium)
                         } else {
                             Text("Tell the story one scenario at a time.", style = MaterialTheme.typography.titleMedium)
@@ -390,12 +443,22 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                     }
                 }
             }
+            val lastAi = story.messages.indexOfLast { !it.fromUser && !it.blocked && !it.chapter }
             itemsIndexed(story.messages) { idx, m ->
                 val speakKey = "${story.id}#$idx"
-                MessageItem(m, onIllustrate = if (!m.fromUser && !m.blocked && ui.pictureModelsReady && ui.illustrating == null && !story.isChat)
+                if (m.chapter) ChapterDivider(m.text)
+                else MessageItem(m, onIllustrate = if (!m.fromUser && !m.blocked && ui.pictureModelsReady && ui.illustrating == null && !story.isChat)
                     ({ vm.illustrate(story.id, idx) }) else null,
                     speaking = ui.speakingKey == speakKey,
-                    onSpeak = { vm.speak(speakKey, m.text) })
+                    onSpeak = { vm.speak(speakKey, m.text) },
+                    sceneTools = if (!m.fromUser && !m.blocked && !ui.generating) SceneTools(
+                        isLast = idx == lastAi && !story.isChat,
+                        isStory = !story.isChat,
+                        onStar = { vm.toggleStar(idx) },
+                        onAction = vm::sceneAction,
+                        onTranslate = { lang -> vm.translate(idx, lang) },
+                        onBranch = { vm.branchFrom(idx) },
+                    ) else null)
             }
             if (ui.generating) {
                 item {
@@ -411,7 +474,63 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
     }
 
     if (showPoints) MainPointsDialog(story.summary, onSave = vm::setMainPoints, onDismiss = { showPoints = false })
+    if (showChapter) {
+        var title by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showChapter = false },
+            title = { Text("Start a new chapter") },
+            text = { OutlinedTextField(title, { title = it }, label = { Text("Chapter title (or leave empty for an AI title)") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { vm.startChapter(title); showChapter = false }) { Text("Start") } },
+            dismissButton = { TextButton(onClick = { showChapter = false }) { Text("Cancel") } },
+        )
+    }
+    if (showTalkTo) {
+        var other by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showTalkTo = false },
+            title = { Text("Talk to a character") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    story.characters.forEach { c ->
+                        OutlinedButton(onClick = { showTalkTo = false; vm.talkToCharacter(c.name) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(c.name + if (c.nature.isNotBlank()) " — ${c.nature.take(30)}" else "")
+                        }
+                    }
+                    OutlinedTextField(other, { other = it }, label = { Text("Or type a name") }, singleLine = true)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTalkTo = false; vm.talkToCharacter(other.trim()) }, enabled = other.isNotBlank()) { Text("Talk") } },
+            dismissButton = { TextButton(onClick = { showTalkTo = false }) { Text("Cancel") } },
+        )
+    }
+    ui.info?.let { (title, text) ->
+        AlertDialog(
+            onDismissRequest = vm::dismissInfo,
+            title = { Text(title) },
+            text = { SelectionContainer { Text(text, Modifier.verticalScroll(rememberScrollState())) } },
+            confirmButton = { TextButton(onClick = vm::dismissInfo) { Text("OK") } },
+        )
+    }
 }
+
+@Composable
+private fun ChapterDivider(text: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        HorizontalDivider(Modifier.weight(1f))
+        Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 12.dp))
+        HorizontalDivider(Modifier.weight(1f))
+    }
+}
+
+class SceneTools(
+    val isLast: Boolean,
+    val isStory: Boolean,
+    val onStar: () -> Unit,
+    val onAction: (String) -> Unit,
+    val onTranslate: (String) -> Unit,
+    val onBranch: () -> Unit,
+)
 
 @Composable
 private fun MainPointsDialog(text: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
@@ -470,7 +589,7 @@ fun rememberMicPermission(vm: AppViewModel): ((() -> Unit) -> Unit) {
 }
 
 @Composable
-private fun MessageItem(m: ChatMessage, onIllustrate: (() -> Unit)?, speaking: Boolean, onSpeak: () -> Unit) {
+private fun MessageItem(m: ChatMessage, onIllustrate: (() -> Unit)?, speaking: Boolean, onSpeak: () -> Unit, sceneTools: SceneTools? = null) {
     when {
         m.fromUser -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)) {
@@ -486,10 +605,42 @@ private fun MessageItem(m: ChatMessage, onIllustrate: (() -> Unit)?, speaking: B
         else -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
             Column(Modifier.padding(20.dp)) {
                 StoryText(m.text, m.illustrations)
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onSpeak) {
                         Icon(if (speaking) Icons.Default.Stop else Icons.Default.VolumeUp, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp)); Text(if (speaking) "Stop" else "Read aloud")
+                    }
+                    sceneTools?.let { t ->
+                        IconButton(onClick = t.onStar) {
+                            Icon(if (m.starred) Icons.Default.Star else Icons.Default.StarBorder,
+                                if (m.starred) "Favourite" else "Mark as favourite",
+                                tint = if (m.starred) MaterialTheme.colorScheme.secondary else LocalContentColor.current)
+                        }
+                        var more by remember { mutableStateOf(false) }
+                        var sub by remember { mutableStateOf("") }
+                        Box {
+                            IconButton(onClick = { more = true; sub = "" }) { Icon(Icons.Default.MoreHoriz, "Scene options") }
+                            DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
+                                when (sub) {
+                                    "mood" -> MOODS.forEach { mood ->
+                                        DropdownMenuItem(text = { Text(mood.replaceFirstChar { it.uppercase() }) }, onClick = { more = false; t.onAction(mood) })
+                                    }
+                                    "lang" -> LANGUAGES.forEach { l ->
+                                        DropdownMenuItem(text = { Text(l) }, onClick = { more = false; t.onTranslate(l) })
+                                    }
+                                    else -> {
+                                        if (t.isLast) {
+                                            DropdownMenuItem(text = { Text("Rewrite") }, onClick = { more = false; t.onAction("rewrite") })
+                                            DropdownMenuItem(text = { Text("Make longer") }, onClick = { more = false; t.onAction("longer") })
+                                            DropdownMenuItem(text = { Text("Make shorter") }, onClick = { more = false; t.onAction("shorter") })
+                                            DropdownMenuItem(text = { Text("Change mood…") }, onClick = { sub = "mood" })
+                                        }
+                                        DropdownMenuItem(text = { Text("Translate…") }, onClick = { sub = "lang" })
+                                        if (t.isStory) DropdownMenuItem(text = { Text("Try another path from here") }, onClick = { more = false; t.onBranch() })
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (onIllustrate != null) {
                         TextButton(onClick = onIllustrate) {
@@ -513,7 +664,8 @@ private fun StoryText(text: String, illustrations: List<com.eduport.storyloom.da
                 val isTitle = i == 0 && p.length < 80 && !p.trim().endsWith(".")
                 Text(
                     p.trim().removePrefix("#").removePrefix("#").trim().removeSurrounding("**"),
-                    style = if (isTitle) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
+                    style = (if (isTitle) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp))
+                        .let { st -> val k = LocalFontScale.current; st.copy(fontSize = st.fontSize * k, lineHeight = st.lineHeight * k) },
                     fontWeight = if (isTitle) FontWeight.Bold else FontWeight.Normal,
                     fontFamily = if (isTitle) FontFamily.Default else FontFamily.Serif,
                 )
@@ -584,6 +736,53 @@ fun SettingsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onModels: 
                 Text("Length of each scene")
                 Text("Creativity: ${"%.1f".format(ui.creativity)}")
                 Slider(value = ui.creativity, onValueChange = vm::setCreativity, valueRange = 0.3f..1.3f)
+            }
+
+            SettingsCard("Story language") {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LANGUAGES.forEach { l -> FilterChip(selected = ui.storyLanguage == l, onClick = { vm.setStoryLanguage(l) }, label = { Text(l) }) }
+                }
+                Text("English works best. Other languages work with Gemma 3 4B and Qwen3 4B, with simpler writing.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+            }
+
+            SettingsCard("Look") {
+                Text("Text size: ${(ui.fontScale * 100).toInt()}%")
+                Slider(value = ui.fontScale, onValueChange = vm::setFontScale, valueRange = 0.8f..1.6f, steps = 7)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("system" to "Phone setting", "light" to "Light", "dark" to "Dark").forEach { (k, label) ->
+                        FilterChip(selected = ui.theme == k, onClick = { vm.setTheme(k) }, label = { Text(label) })
+                    }
+                }
+            }
+
+            SettingsCard("App lock") {
+                var pin by remember { mutableStateOf("") }
+                if (ui.hasPin) {
+                    Text("StoryLoom asks for your PIN when you open it.")
+                    OutlinedButton(onClick = vm::removePin) { Text("Turn off app lock") }
+                } else {
+                    Text("Lock StoryLoom with a PIN (useful when the 18+ block is off).", style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(8) }, label = { Text("New PIN") }, singleLine = true,
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                            modifier = Modifier.weight(1f))
+                        Button(onClick = { vm.setPin(pin); pin = "" }, enabled = pin.length >= 4) { Text("Set") }
+                    }
+                }
+            }
+
+            SettingsCard("Backup") {
+                val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri -> uri?.let(vm::exportBackup) }
+                val openLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importBackup) }
+                Text("Save all stories and pictures to one file (for a new phone, or before uninstalling). AI models are not included.",
+                    style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { saveLauncher.launch("StoryLoom backup ${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())}.zip") }) { Text("Save backup") }
+                    OutlinedButton(onClick = { openLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }) { Text("Restore") }
+                }
+                ui.busy?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
 
             SettingsCard("Pictures") {
@@ -903,6 +1102,28 @@ fun StorySetupScreen(ui: UiState, vm: AppViewModel) {
                 OutlinedTextField(idea, { idea = it }, label = { Text("Main idea") }, modifier = Modifier.fillMaxWidth(), maxLines = 3)
                 OutlinedTextField(setting, { setting = it }, label = { Text("Place and time") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
+        }
+    }
+}
+
+// ======================= App lock =======================
+
+@Composable
+fun LockScreen(vm: AppViewModel) {
+    var pin by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf(false) }
+    Scaffold { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) {
+            Icon(Icons.Default.Lock, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(12.dp))
+            Text("StoryLoom is locked", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(16.dp))
+            OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(8); wrong = false }, label = { Text("PIN") }, singleLine = true,
+                isError = wrong, supportingText = { if (wrong) Text("Wrong PIN") },
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword))
+            Button(onClick = { if (!vm.unlock(pin)) { wrong = true; pin = "" } }, enabled = pin.length >= 4) { Text("Unlock") }
         }
     }
 }

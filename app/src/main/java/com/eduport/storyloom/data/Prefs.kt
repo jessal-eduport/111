@@ -67,6 +67,25 @@ class Prefs(context: Context) {
         get() = sp.getString("custom_models", "[]") ?: "[]"
         set(v) = sp.edit().putString("custom_models", v).apply()
 
+    /** Language the stories are written in. */
+    var storyLanguage: String
+        get() = sp.getString("story_language", "English") ?: "English"
+        set(v) = sp.edit().putString("story_language", v).apply()
+
+    var fontScale: Float
+        get() = sp.getFloat("font_scale", 1f)
+        set(v) = sp.edit().putFloat("font_scale", v.coerceIn(0.8f, 1.6f)).apply()
+
+    /** "system", "light" or "dark". */
+    var theme: String
+        get() = sp.getString("theme", "system") ?: "system"
+        set(v) = sp.edit().putString("theme", v).apply()
+
+    /** SHA-256 of the app-lock PIN, or "" when there is no lock. */
+    var pinHash: String
+        get() = sp.getString("pin_hash", "") ?: ""
+        set(v) = sp.edit().putString("pin_hash", v).apply()
+
     fun downloadIdFor(modelId: String): Long = sp.getLong("dl_$modelId", -1L)
     fun setDownloadIdFor(modelId: String, id: Long) = sp.edit().putLong("dl_$modelId", id).apply()
 

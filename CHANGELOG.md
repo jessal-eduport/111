@@ -1,5 +1,25 @@
 # StoryLoom changelog
 
+## v2.2.0
+**Everything together: story tools, characters, languages, audio book, backup and app lock.**
+- **Scene tools** on every scene (⋯ button): Rewrite, Make longer, Make shorter, Change mood (funny, scary, sad, romantic, exciting, calm), Translate, and **Try another path from here**, which copies the story up to that scene so you can try a different direction without losing the original.
+- **What happens next?** gives 3 ideas for the next scene; tap one to use it.
+- **Chapters**: start a new chapter with your own title or an AI title.
+- **Check the story for mistakes**: the AI compares the latest scene with your characters and main points.
+- **Favourite scenes** (★): the AI copies the style of scenes you starred.
+- **New characters are spotted automatically**: tap "Add Ravi" to save them with their nature.
+- **Talk to a character**: chat directly with Arun, Meera or anyone from your story; they answer in character.
+- **Story language**: English, Malayalam, Hindi, Tamil, Kannada, Telugu or Arabic; translate any scene.
+- **Pictures keep characters looking the same** (uses the looks you gave in the setup).
+- **Audio book**: the whole story read aloud into one audio file you can share.
+- **Backup and restore** all stories and pictures to one file.
+- **Text size** and **Light / Dark** theme.
+- **App lock** with a PIN.
+- **Phone care**: pictures pause when the phone is hot or the battery is below 15%.
+- **More voice commands**: "what happens next", "new chapter", "check the story", "talk to Arun", "translate to Malayalam".
+
+Update description: StoryLoom 2.2.0 adds scene tools, story branches, chapters, next-scene ideas, character chat, story languages, audio book, backup, app lock and more voice commands.
+
 ## v2.1.0
 **Story setup with characters, main points memory, and talking.**
 - **Story setup** when you start a new story: add characters with their name and nature (brave, shy, funny…), plus age, looks or relation. Choose a genre, main idea and place. The AI follows these in every scene. Or just describe your story by voice or text and tap "Fill for me". You can edit it later from the story's menu (Characters & story setup).

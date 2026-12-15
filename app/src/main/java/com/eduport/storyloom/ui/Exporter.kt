@@ -82,6 +82,8 @@ object Exporter {
         share(context, f, "application/pdf")
     }
 
+    fun shareFile(context: Context, f: File, mime: String) = share(context, f, mime)
+
     private fun share(context: Context, f: File, mime: String) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
         val i = Intent(Intent.ACTION_SEND).apply {

@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,8 @@ import com.eduport.storyloom.ai.ModelDownloader
 import com.eduport.storyloom.ui.AppViewModel
 import com.eduport.storyloom.ui.ChatScreen
 import com.eduport.storyloom.ui.HomeScreen
+import com.eduport.storyloom.ui.LocalFontScale
+import com.eduport.storyloom.ui.LockScreen
 import com.eduport.storyloom.ui.ModelsScreen
 import com.eduport.storyloom.ui.SettingsScreen
 import com.eduport.storyloom.ui.SetupScreen
@@ -35,7 +38,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { StoryLoomTheme { Root(vm) } }
+        setContent {
+            val ui by vm.ui.collectAsStateWithLifecycle()
+            val dark = when (ui.theme) { "light" -> false; "dark" -> true; else -> isSystemInDarkTheme() }
+            StoryLoomTheme(dark) { CompositionLocalProvider(LocalFontScale provides ui.fontScale) { Root(vm) } }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Lock again when the app goes to the background (only if a PIN is set).
+        if (!isChangingConfigurations) vm.lockIfNeeded()
     }
 }
 
@@ -43,8 +56,8 @@ private val Plum = Color(0xFF5B3A8E)
 private val Gold = Color(0xFFE0A93B)
 
 @Composable
-fun StoryLoomTheme(content: @Composable () -> Unit) {
-    val scheme = if (isSystemInDarkTheme())
+fun StoryLoomTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    val scheme = if (dark)
         darkColorScheme(primary = Color(0xFFCBB6F2), secondary = Gold, tertiary = Gold)
     else
         lightColorScheme(primary = Plum, secondary = Gold, tertiary = Color(0xFF9A6B12),
@@ -66,6 +79,7 @@ private fun Root(vm: AppViewModel) {
     val needsSetup = ui.modelState !is ModelDownloader.State.Ready && !ui.skippedSetup
 
     when {
+        ui.locked -> LockScreen(vm)
         showModels -> {
             BackHandler { showModels = false }
             ModelsScreen(ui, vm, onBack = { showModels = false })

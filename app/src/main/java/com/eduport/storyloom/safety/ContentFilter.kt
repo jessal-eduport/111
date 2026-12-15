@@ -69,6 +69,8 @@ object ContentFilter {
         simpleEnglish: Boolean = true,
         summary: String = "",
         bible: String = "",
+        language: String = "English",
+        favourites: String = "",
     ): String {
         val base = if (chatMode) """
             You are StoryLoom, a friendly offline assistant. Answer clearly and helpfully.
@@ -83,7 +85,11 @@ object ContentFilter {
             explanations.
             Never write sexual or romantic content involving anyone under 18, under any circumstances.
         """.trimIndent()
-        val style = if (simpleEnglish) "\nWrite in simple, everyday English with short sentences. Avoid difficult or fancy words." else ""
+        val english = language.equals("English", true)
+        val style = (if (!english) "\nWrite everything in $language." else "") +
+            (if (simpleEnglish) (if (english) "\nWrite in simple, everyday English with short sentences. Avoid difficult or fancy words."
+                                 else "\nUse simple, everyday words and short sentences.") else "")
+        val fav = if (favourites.isNotBlank() && !chatMode) "\n\nThe user loved scenes written like these; match their style and feel:\n$favourites" else ""
         val rating = if (adultFilterOn) {
             "Keep everything suitable for all ages: no sexual content, no nudity, no graphic gore, no strong profanity."
         } else {
@@ -91,6 +97,20 @@ object ContentFilter {
         }
         val setup = if (bible.isNotBlank()) "\n\nSTORY SETUP (follow this):\n$bible" else ""
         val memory = if (summary.isNotBlank()) "\n\nMAIN POINTS OF THE STORY SO FAR (stay consistent with these):\n$summary" else ""
-        return "$base$style\n$rating$setup$memory"
+        return "$base$style\n$rating$setup$memory$fav"
+    }
+
+    /** Talking to one character from a story. */
+    fun characterInstruction(adultFilterOn: Boolean, name: String, nature: String, details: String,
+                             storyFacts: String, language: String): String {
+        val rating = if (adultFilterOn) "Keep everything suitable for all ages." else "The user is an adult."
+        return """
+            You are $name, a character from the user's story. Stay in character at all times and speak in the
+            first person, like a real conversation: short, natural replies, with feelings and memories.
+            Your nature: ${nature.ifBlank { "as shown in the story" }}. ${if (details.isNotBlank()) "About you: $details." else ""}
+            What you know from the story:
+            ${storyFacts.ifBlank { "(the story is just beginning)" }}
+            Reply in $language. Never write sexual or romantic content involving anyone under 18. $rating
+        """.trimIndent()
     }
 }

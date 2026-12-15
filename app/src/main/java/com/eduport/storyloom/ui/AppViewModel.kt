@@ -1,6 +1,9 @@
 package com.eduport.storyloom.ui
 
 import android.app.Application
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.net.Uri
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -83,6 +86,15 @@ data class UiState(
     val handsFree: Boolean = false,
     val setupDraft: SetupDraft? = null,
     val setupBusy: Boolean = false,
+    val nextIdeas: List<String> = emptyList(),
+    val suggestedChars: List<StoryCharacter> = emptyList(),
+    val info: Pair<String, String>? = null,   // title + text shown in a dialog
+    val busy: String? = null,                 // helper task status ("Thinking of ideas…")
+    val storyLanguage: String = "English",
+    val fontScale: Float = 1f,
+    val theme: String = "system",
+    val hasPin: Boolean = false,
+    val locked: Boolean = false,
     val toast: String? = null,
 ) {
     val openStory: Story? get() = stories.firstOrNull { it.id == openStoryId }
@@ -136,6 +148,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             contextSize = prefs.contextSize,
             threads = prefs.threads,
             simpleEnglish = prefs.simpleEnglish,
+            storyLanguage = prefs.storyLanguage,
+            fontScale = prefs.fontScale,
+            theme = prefs.theme,
+            hasPin = prefs.pinHash.isNotEmpty(),
+            locked = prefs.pinHash.isNotEmpty(),
             pictureModelsReady = illustrator?.modelsReady == true,
         )
     )
@@ -260,7 +277,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openStory(id: String?) {
         if (id != _ui.value.openStoryId) engine.resetConversation()
-        _ui.update { it.copy(openStoryId = id) }
+        _ui.update { it.copy(openStoryId = id, nextIdeas = emptyList(), suggestedChars = emptyList()) }
     }
 
     fun renameStory(id: String, title: String) = updateStory(id) { it.copy(title = title.ifBlank { it.title }) }
@@ -402,13 +419,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ensureEngine()
                 phase = "AI is reading your idea"
                 val key = "${story.id}|$filterOn|${prefs.storyLength}|${prefs.creativity}|${prefs.simpleEnglish}|${prefs.activeModelId}|${story.summaryUpTo}|${story.bible.hashCode()}|${story.summary.hashCode()}"
-                val recent = if (story.summaryUpTo > 0) story.messages.drop(story.summaryUpTo) else story.messages
+                val recent = (if (story.summaryUpTo > 0) story.messages.drop(story.summaryUpTo) else story.messages)
+                    .filter { !it.chapter }
                 var firstAt = 0L
                 engine.stream(
                     key = key,
-                    systemInstruction = ContentFilter.systemInstruction(
+                    systemInstruction = if (story.isCharacter) {
+                        val c = story.characters.firstOrNull() ?: StoryCharacter("the character")
+                        ContentFilter.characterInstruction(filterOn, c.name, c.nature, c.details,
+                            listOf(story.mainIdea, story.summary).filter { it.isNotBlank() }.joinToString("\n"), prefs.storyLanguage)
+                    } else ContentFilter.systemInstruction(
                         filterOn, prefs.storyLength.words, story.isChat, prefs.simpleEnglish, story.summary,
-                        if (story.isChat) "" else story.bible),
+                        if (story.isChat) "" else story.bible, prefs.storyLanguage, favourites()),
                     history = recent,
                     userText = prompt,
                     temperature = prefs.creativity,
@@ -478,6 +500,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun illustrate(storyId: String, msgIndex: Int) {
         val ill = illustrator ?: return
         if (!ill.modelsReady) return toast("Download the picture models first (Settings)")
+        phoneTooHotOrLow()?.let { return toast(it) }
         viewModelScope.launch {
             val story = _ui.value.stories.firstOrNull { it.id == storyId } ?: return@launch
             val msg = story.messages.getOrNull(msgIndex) ?: return@launch
@@ -494,7 +517,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         "cold moonlight, deep shadows / warm soft romantic glow, pastel colours / realistic, muted " +
                         "colours, dim lamp-lit, emotional). Then describe exactly $count key moments to illustrate, " +
                         "in story order, one line each, max 30 words, describing characters, setting and action. " +
-                        "No numbering, no extra text.\n\nSTORY:\n${msg.text.take(6000)}"
+                        "No numbering, no extra text." +
+                        (story.characters.filter { it.details.isNotBlank() || it.nature.isNotBlank() }.takeIf { it.isNotEmpty() }
+                            ?.joinToString("\n", "\nWhen a character appears, always describe them with these exact looks so they look the same in every picture:\n") {
+                                "${it.name}: ${it.details.ifBlank { it.nature }}" } ?: "") +
+                        "\n\nSTORY:\n${msg.text.take(6000)}"
                 ).lines().map { it.trim() }.filter { it.isNotEmpty() }
                 val style = reply.firstOrNull { it.startsWith("STYLE:", ignoreCase = true) }
                     ?.substringAfter(":")?.trim().orEmpty().ifBlank { "storybook illustration, vibrant colours" }
@@ -552,6 +579,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ensureEngine()
                 val sum = engine.oneShot(prompt).trim()
                 if (sum.isNotBlank()) updateStory(storyId) { it.copy(summary = sum.take(2500), summaryUpTo = upTo) }
+                detectNewCharacters(storyId, older)
             } catch (_: Throwable) {
                 // Not critical: the next long story message will try again.
             }
@@ -639,6 +667,348 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(speakingKey = key) }
     }
 
+    // ---------- Story tools ----------
+
+    /** Runs a short AI helper task with a status line; returns null on failure. */
+    private suspend fun helper(label: String, prompt: String): String? {
+        if (_ui.value.generating) { toast("Wait until the AI finishes writing"); return null }
+        _ui.update { it.copy(busy = label) }
+        return try {
+            ensureEngine()
+            engine.oneShot(prompt).trim()
+        } catch (t: Throwable) {
+            toast("Couldn't do that: ${t.message ?: t.javaClass.simpleName}"); null
+        } finally {
+            _ui.update { it.copy(busy = null) }
+        }
+    }
+
+    private fun favourites(): String =
+        _ui.value.stories.flatMap { it.messages }.filter { it.starred && !it.fromUser && !it.blocked }
+            .sortedByDescending { it.time }.take(2).joinToString("\n---\n") { it.text.take(450) }
+
+    /** Rewrite / longer / shorter / mood change for the latest scene. */
+    fun sceneAction(kind: String) {
+        val ask = when (kind) {
+            "rewrite" -> "Rewrite that last scene in a different way, keeping the same events."
+            "longer" -> "Rewrite that last scene longer, with more detail, dialogue and feelings."
+            "shorter" -> "Rewrite that last scene shorter and simpler."
+            else -> "Rewrite that last scene with a $kind mood."
+        }
+        send(ask)
+    }
+
+    /** Three ideas for the next scenario. */
+    fun suggestNext(speakThem: Boolean = false) {
+        val story = _ui.value.openStory ?: return
+        viewModelScope.launch {
+            val last = story.messages.lastOrNull { !it.fromUser && !it.blocked && !it.chapter }?.text?.take(3000) ?: ""
+            val out = helper("Thinking of ideas…",
+                "Suggest 3 different short ideas for what could happen next in this story. Each idea max 15 words, " +
+                "one per line, no numbering, no extra text.\n\n" +
+                (if (story.bible.isNotBlank()) "SETUP:\n${story.bible}\n\n" else "") +
+                (if (story.summary.isNotBlank()) "MAIN POINTS:\n${story.summary}\n\n" else "") +
+                "LATEST SCENE:\n$last") ?: return@launch
+            val ideas = out.lines().map { it.trim().trimStart('-', '*', '•', ' ').replace(Regex("^\\d+[.)]\\s*"), "") }
+                .filter { it.length > 4 }.take(3)
+            _ui.update { it.copy(nextIdeas = ideas) }
+            if (speakThem && ideas.isNotEmpty()) {
+                speak("${story.id}#ideas", "Here are some ideas. " + ideas.mapIndexed { i, s -> "${i + 1}. $s" }.joinToString(" "), fromHandsFree = true)
+            }
+        }
+    }
+
+    fun clearIdeas() = _ui.update { it.copy(nextIdeas = emptyList()) }
+
+    fun toggleStar(idx: Int) {
+        val id = _ui.value.openStoryId ?: return
+        updateStory(id) { s -> s.copy(messages = s.messages.mapIndexed { i, m -> if (i == idx) m.copy(starred = !m.starred) else m }) }
+    }
+
+    /** Starts a new chapter: a divider with a title (AI-made when left empty). */
+    fun startChapter(title: String) {
+        val story = _ui.value.openStory ?: return
+        val n = story.messages.count { it.chapter } + 2
+        viewModelScope.launch {
+            val t = title.trim().ifBlank {
+                if (story.messages.none { !it.fromUser }) "" else
+                    helper("Naming the chapter…", "Give a short, exciting title (max 6 words) for the next chapter of this story. " +
+                        "Only the title.\n\nMAIN POINTS:\n${story.summary}\n\nLATEST SCENE:\n" +
+                        (story.messages.lastOrNull { !it.fromUser && !it.chapter }?.text?.take(2000) ?: ""))
+                        ?.lines()?.firstOrNull()?.trim('"', '*', ' ', '#').orEmpty()
+            }
+            val label = "Chapter $n" + if (t.isNotBlank()) ": $t" else ""
+            updateStory(story.id) { it.copy(messages = it.messages + ChatMessage(false, label, chapter = true)) }
+        }
+    }
+
+    /** Copies the story up to scene [idx] into a new story, to try a different path. */
+    fun branchFrom(idx: Int) {
+        val story = _ui.value.openStory ?: return
+        viewModelScope.launch {
+            val newId = java.util.UUID.randomUUID().toString()
+            val msgs = withContext(Dispatchers.IO) {
+                val imgDir = java.io.File(getApplication<Application>().filesDir, "images/$newId").apply { mkdirs() }
+                story.messages.take(idx + 1).map { m ->
+                    m.copy(illustrations = m.illustrations.map { il ->
+                        val src = java.io.File(il.path)
+                        val dst = java.io.File(imgDir, src.name)
+                        runCatching { src.copyTo(dst, overwrite = true) }
+                        il.copy(path = dst.absolutePath)
+                    })
+                }
+            }
+            val copy = story.copy(id = newId, title = "${story.title} (other path)", messages = msgs, pinned = false,
+                summary = if (story.summaryUpTo <= idx + 1) story.summary else "",
+                summaryUpTo = if (story.summaryUpTo <= idx + 1) story.summaryUpTo else 0,
+                createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis())
+            repo.save(copy)
+            refresh(openId = newId)
+            toast("New path created. The original story is kept.")
+        }
+    }
+
+    /** Asks the AI whether the latest scene contradicts the setup or main points. */
+    fun checkConsistency() {
+        val story = _ui.value.openStory ?: return
+        val last = story.messages.lastOrNull { !it.fromUser && !it.blocked && !it.chapter } ?: return toast("No scene to check yet")
+        viewModelScope.launch {
+            val out = helper("Checking the story…",
+                "Check the LATEST SCENE against the SETUP and MAIN POINTS. List any contradictions (wrong names, " +
+                "a character acting against their nature, facts that don't match) in short bullet lines. " +
+                "If everything matches, answer exactly: Everything is consistent.\n\n" +
+                "SETUP:\n${story.bible.ifBlank { "(none)" }}\n\nMAIN POINTS:\n${story.summary.ifBlank { "(none yet)" }}\n\n" +
+                "LATEST SCENE:\n${last.text.take(5000)}") ?: return@launch
+            _ui.update { it.copy(info = "Consistency check" to out) }
+        }
+    }
+
+    fun showMainPointsAloud() {
+        val s = _ui.value.openStory ?: return
+        speak("${s.id}#points", s.summary.ifBlank { "There are no main points yet." })
+    }
+
+    fun dismissInfo() = _ui.update { it.copy(info = null) }
+
+    private fun detectNewCharacters(storyId: String, scenesText: String) {
+        val story = _ui.value.stories.firstOrNull { it.id == storyId } ?: return
+        viewModelScope.launch {
+            val known = story.characters.joinToString(", ") { it.name }.ifBlank { "(none)" }
+            val out = runCatching {
+                engine.oneShot("List NEW named characters in these scenes who are not in this list: $known. " +
+                    "One per line as: NAME | nature in a few words. If there are none, answer NONE.\n\nSCENES:\n${scenesText.takeLast(6000)}")
+            }.getOrNull() ?: return@launch
+            val found = out.lines().map { it.trim().trimStart('-', '*', ' ') }
+                .filter { it.contains("|") && !it.startsWith("NONE", true) }
+                .map { val p = it.split("|"); StoryCharacter(p[0].trim(), p.getOrElse(1) { "" }.trim()) }
+                .filter { c -> c.name.isNotBlank() && c.name.length < 30 && story.characters.none { it.name.equals(c.name, true) } }
+                .take(3)
+            if (found.isNotEmpty() && _ui.value.openStoryId == storyId) _ui.update { it.copy(suggestedChars = found) }
+        }
+    }
+
+    fun acceptSuggestedChar(c: StoryCharacter) {
+        addCharacter(c.name, c.nature)
+        _ui.update { it.copy(suggestedChars = it.suggestedChars - c) }
+    }
+
+    fun dismissSuggestedChars() = _ui.update { it.copy(suggestedChars = emptyList()) }
+
+    /** Opens a chat with one character of the current story. */
+    fun talkToCharacter(name: String) {
+        val story = _ui.value.openStory ?: return
+        val c = story.characters.firstOrNull { it.name == name } ?: StoryCharacter(name)
+        val s = Story(mode = Story.MODE_CHARACTER, title = "Talking to ${c.name}", characters = listOf(c),
+            summary = story.summary, mainIdea = listOfNotNull(story.mainIdea.ifBlank { null }, "From the story “${story.title}”").joinToString(". "),
+            genre = story.genre, setting = story.setting, setupDone = true)
+        repo.save(s)
+        refresh(openId = s.id)
+    }
+
+    /** Adds a translation of scene [idx] as a new message. */
+    fun translate(idx: Int, language: String) {
+        val story = _ui.value.openStory ?: return
+        val m = story.messages.getOrNull(idx) ?: return
+        viewModelScope.launch {
+            val out = helper("Translating to $language…",
+                "Translate this story text into $language. Keep the meaning, names and paragraphs. Only the translation.\n\n${m.text.take(6000)}")
+                ?: return@launch
+            updateStory(story.id) { it.copy(messages = it.messages + ChatMessage(false, out)) }
+        }
+    }
+
+    // ---------- Settings: language, look, lock ----------
+
+    fun setStoryLanguage(v: String) { prefs.storyLanguage = v; engine.resetConversation(); _ui.update { it.copy(storyLanguage = v) } }
+    fun setFontScale(v: Float) { prefs.fontScale = v; _ui.update { it.copy(fontScale = prefs.fontScale) } }
+    fun setTheme(v: String) { prefs.theme = v; _ui.update { it.copy(theme = v) } }
+
+    private fun hash(pin: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(("storyloom:$pin").toByteArray()).joinToString("") { "%02x".format(it) }
+
+    fun setPin(pin: String) {
+        if (pin.length < 4 || !pin.all { it.isDigit() }) return toast("Use at least 4 numbers")
+        prefs.pinHash = hash(pin); _ui.update { it.copy(hasPin = true) }; toast("App lock is on")
+    }
+
+    fun removePin() { prefs.pinHash = ""; _ui.update { it.copy(hasPin = false, locked = false) }; toast("App lock is off") }
+
+    fun unlock(pin: String): Boolean {
+        val ok = hash(pin) == prefs.pinHash
+        if (ok) _ui.update { it.copy(locked = false) }
+        return ok
+    }
+
+    /** Called when the app goes to the background. */
+    fun lockIfNeeded() {
+        if (prefs.pinHash.isNotEmpty()) { stopSpeaking(); _ui.update { it.copy(locked = true) } }
+    }
+
+    // ---------- Phone care: heat and battery ----------
+
+    /** Returns a warning when the phone is too hot or the battery too low for heavy work, else null. */
+    private fun phoneTooHotOrLow(): String? {
+        val b = getApplication<Application>().registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return null
+        val temp = b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f
+        val level = b.getIntExtra(BatteryManager.EXTRA_LEVEL, 100) * 100 / maxOf(1, b.getIntExtra(BatteryManager.EXTRA_SCALE, 100))
+        val plugged = b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+        return when {
+            temp >= 44f -> "The phone is hot (${temp.toInt()}°C). Pictures are paused; let it cool down for a few minutes."
+            level < 15 && !plugged -> "Battery is low ($level%). Plug in the charger to draw pictures."
+            else -> null
+        }
+    }
+
+    // ---------- Backup, restore and audio book ----------
+
+    fun exportBackup(uri: android.net.Uri) {
+        viewModelScope.launch {
+            _ui.update { it.copy(busy = "Saving backup…") }
+            try {
+                withContext(Dispatchers.IO) {
+                    val files = getApplication<Application>().filesDir
+                    getApplication<Application>().contentResolver.openOutputStream(uri)?.use { os ->
+                        java.util.zip.ZipOutputStream(os).use { zip ->
+                            listOf("stories", "images").forEach { d ->
+                                java.io.File(files, d).walkTopDown().filter { it.isFile }.forEach { f ->
+                                    zip.putNextEntry(java.util.zip.ZipEntry(f.relativeTo(files).path))
+                                    f.inputStream().use { it.copyTo(zip) }
+                                    zip.closeEntry()
+                                }
+                            }
+                        }
+                    } ?: error("Couldn't open the file")
+                }
+                toast("Backup saved: all stories and pictures")
+            } catch (t: Throwable) {
+                toast("Backup failed: ${t.message}")
+            } finally { _ui.update { it.copy(busy = null) } }
+        }
+    }
+
+    fun importBackup(uri: android.net.Uri) {
+        viewModelScope.launch {
+            _ui.update { it.copy(busy = "Restoring backup…") }
+            try {
+                val n = withContext(Dispatchers.IO) {
+                    val files = getApplication<Application>().filesDir
+                    var count = 0
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { ins ->
+                        java.util.zip.ZipInputStream(ins).use { zip ->
+                            while (true) {
+                                val e = zip.nextEntry ?: break
+                                val out = java.io.File(files, e.name).canonicalFile
+                                // Only stories/ and images/, never outside the app folder.
+                                if (!e.isDirectory && out.path.startsWith(files.canonicalPath + "/") &&
+                                    (e.name.startsWith("stories/") || e.name.startsWith("images/"))) {
+                                    out.parentFile?.mkdirs()
+                                    out.outputStream().use { zip.copyTo(it) }
+                                    if (e.name.endsWith(".json")) count++
+                                }
+                            }
+                        }
+                    } ?: error("Couldn't open the file")
+                    count
+                }
+                refresh()
+                toast("Restored $n stories")
+            } catch (t: Throwable) {
+                toast("Restore failed: ${t.message}")
+            } finally { _ui.update { it.copy(busy = null) } }
+        }
+    }
+
+    /** Reads the whole story with the phone's voice into one WAV audio file and shares it. */
+    fun makeAudioBook() {
+        val story = _ui.value.openStory ?: return
+        val parts = story.messages.filter { !it.fromUser && !it.blocked }
+            .flatMap { it.text.split(Regex("\n\\s*\n")) }.map { it.trim().trimStart('#').trim() }
+            .filter { it.isNotEmpty() }.flatMap { it.chunked(3500) }
+        if (parts.isEmpty()) return toast("Nothing to read yet")
+        viewModelScope.launch {
+            _ui.update { it.copy(busy = "Making the audio book… 0 of ${parts.size}") }
+            val app = getApplication<Application>()
+            val dir = java.io.File(app.cacheDir, "audiobook").apply { deleteRecursively(); mkdirs() }
+            var engineTts: TextToSpeech? = null
+            try {
+                val ready = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                engineTts = TextToSpeech(app) { ready.complete(it == TextToSpeech.SUCCESS) }
+                if (!ready.await()) error("No text-to-speech voice on this phone")
+                val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+                var finished = 0
+                engineTts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) {
+                        finished++
+                        _ui.update { it.copy(busy = "Making the audio book… $finished of ${parts.size}") }
+                        if (finished == parts.size) done.complete(Unit)
+                    }
+                    @Deprecated("Deprecated in Java") override fun onError(id: String?) { done.completeExceptionally(IllegalStateException("voice error")) }
+                })
+                parts.forEachIndexed { i, p ->
+                    engineTts.synthesizeToFile(p, null, java.io.File(dir, "p%04d.wav".format(i)), "a$i")
+                }
+                done.await()
+                val out = java.io.File(app.cacheDir, "exports/${story.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifBlank { "Story" }} audio book.wav")
+                withContext(Dispatchers.IO) { joinWavs(parts.indices.map { java.io.File(dir, "p%04d.wav".format(it)) }, out) }
+                Exporter.shareFile(app, out, "audio/wav")
+            } catch (t: Throwable) {
+                toast("Audio book failed: ${t.message}")
+            } finally {
+                engineTts?.shutdown()
+                _ui.update { it.copy(busy = null) }
+            }
+        }
+    }
+
+    /** Joins WAV files with the same format into one WAV file. */
+    private fun joinWavs(inputs: List<java.io.File>, out: java.io.File) {
+        out.parentFile?.mkdirs()
+        var header: ByteArray? = null
+        val pcm = java.io.ByteArrayOutputStream()
+        inputs.filter { it.exists() }.forEach { f ->
+            val b = f.readBytes()
+            // Find the "data" chunk.
+            var i = 12
+            while (i + 8 <= b.size) {
+                val id = String(b, i, 4, Charsets.US_ASCII)
+                val len = java.nio.ByteBuffer.wrap(b, i + 4, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int
+                if (id == "data") {
+                    if (header == null) header = b.copyOfRange(0, i + 8)
+                    pcm.write(b, i + 8, minOf(len, b.size - i - 8))
+                    break
+                }
+                i += 8 + len
+            }
+        }
+        val h = header ?: error("No audio was produced")
+        val data = pcm.toByteArray()
+        val bb = java.nio.ByteBuffer.wrap(h).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        bb.putInt(4, h.size - 8 + data.size)
+        bb.putInt(h.size - 4, data.size)
+        out.outputStream().use { it.write(h); it.write(data) }
+    }
+
     // ---------- Talking: offline speech-to-text (Whisper) + voice commands ----------
 
     fun downloadVoiceModel() { toast(ggufDownloader.start(voiceModel) ?: "Downloading the voice model (148 MB)…") }
@@ -712,7 +1082,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val t = said.lowercase().trim().trim('.', '!', '?', ',', ' ')
         // On the setup screen, what you say fills in the characters and story basics.
         if (story != null && !story.isChat && !story.setupDone) { fillSetupFromText(said); return }
-        val lastAi = story?.messages?.indexOfLast { !it.fromUser && !it.blocked } ?: -1
+        val lastAi = story?.messages?.indexOfLast { !it.fromUser && !it.blocked && !it.chapter } ?: -1
         fun again() { if (_ui.value.handsFree) viewModelScope.launch { delay(300); startListening() } }
         when {
             t in setOf("stop", "stop reading", "be quiet", "quiet", "pause") -> { stopSpeaking(); if (_ui.value.generating) stop() }
@@ -722,6 +1092,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             story == null -> { toast("Open a story or chat first"); again() }
             t.startsWith("read it") || t.startsWith("read again") || t.startsWith("read that") || t == "read" -> {
                 if (lastAi >= 0) speak("${story.id}#$lastAi", story.messages[lastAi].text, fromHandsFree = true) else again()
+            }
+            t.contains("what happens next") || t.contains("give me ideas") || t == "ideas" -> {
+                if (!story.isChat) suggestNext(speakThem = true) else again()
+            }
+            t.startsWith("new chapter") || t.startsWith("start a new chapter") || t.startsWith("start new chapter") -> {
+                startChapter(said.substringAfter("chapter", "").trim(' ', ',', '.', ':')); again()
+            }
+            t.startsWith("check") && t.contains("story") -> { checkConsistency(); again() }
+            t.startsWith("talk to ") && !story.isChat -> {
+                val who = said.trim().substring(8).trim(' ', '.', '?')
+                setHandsFree(false); talkToCharacter(story.characters.firstOrNull { it.name.equals(who, true) }?.name ?: who.replaceFirstChar { it.uppercase() })
+            }
+            t.startsWith("translate") && t.contains(" to ") -> {
+                val lang = said.substringAfterLast(" to ").trim(' ', '.').replaceFirstChar { it.uppercase() }
+                if (lastAi >= 0) translate(lastAi, lang); again()
             }
             t.contains("main points") -> {
                 speak("${story.id}#points", story.summary.ifBlank { "There are no main points yet. They appear after a few scenes." }, fromHandsFree = true)
