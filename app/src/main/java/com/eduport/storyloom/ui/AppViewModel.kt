@@ -808,6 +808,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.value.stories.flatMap { it.messages }.filter { it.starred && !it.fromUser && !it.blocked }
             .sortedByDescending { it.time }.take(2).joinToString("\n---\n") { it.text.take(450) }
 
+    /** Try again: removes the last message you sent (and anything after it) and sends it again. */
+    fun retryLast() {
+        val story = _ui.value.openStory ?: return
+        if (_ui.value.generating) return
+        val idx = story.messages.indexOfLast { it.fromUser }
+        if (idx < 0) return
+        val text = story.messages[idx].text
+        updateStory(story.id) { it.copy(messages = it.messages.take(idx)) }
+        engine.resetConversation()
+        send(text)
+    }
+
+    /** Edit a message you sent: everything after it is replaced by the AI's new answer. */
+    fun editAndResend(idx: Int, newText: String) {
+        val story = _ui.value.openStory ?: return
+        if (_ui.value.generating || newText.isBlank()) return
+        if (story.messages.getOrNull(idx)?.fromUser != true) return
+        updateStory(story.id) { it.copy(messages = it.messages.take(idx),
+            summaryUpTo = minOf(it.summaryUpTo, idx)) }
+        engine.resetConversation()
+        send(newText.trim())
+    }
+
     /** Rewrite / longer / shorter / mood change for the latest scene. */
     fun sceneAction(kind: String) {
         val ask = when (kind) {

@@ -472,7 +472,10 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                         onAction = vm::sceneAction,
                         onTranslate = { lang -> vm.translate(idx, lang) },
                         onBranch = { vm.branchFrom(idx) },
-                    ) else null)
+                    ) else null,
+                    onRetry = if (m.blocked && idx == story.messages.lastIndex && !ui.generating &&
+                        story.messages.any { it.fromUser }) ({ vm.retryLast() }) else null,
+                    onEdit = if (m.fromUser && !ui.generating) ({ t: String -> vm.editAndResend(idx, t) }) else null)
             }
             if (ui.generating) {
                 item {
@@ -603,17 +606,40 @@ fun rememberMicPermission(vm: AppViewModel): ((() -> Unit) -> Unit) {
 }
 
 @Composable
-private fun MessageItem(m: ChatMessage, onIllustrate: (() -> Unit)?, speaking: Boolean, onSpeak: () -> Unit, sceneTools: SceneTools? = null) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun MessageItem(
+    m: ChatMessage, onIllustrate: (() -> Unit)?, speaking: Boolean, onSpeak: () -> Unit, sceneTools: SceneTools? = null,
+    onRetry: (() -> Unit)? = null, onEdit: ((String) -> Unit)? = null,
+) {
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var menu by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
     when {
         m.fromUser -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)) {
-                Text(m.text, Modifier.padding(12.dp).widthIn(max = 520.dp))
+            Box {
+                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp),
+                    modifier = Modifier.combinedClickable(onClick = {}, onLongClick = { menu = true })) {
+                    Text(m.text, Modifier.padding(12.dp).widthIn(max = 520.dp))
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (onEdit != null) DropdownMenuItem(text = { Text("Edit and send again") }, leadingIcon = { Icon(Icons.Default.Edit, null) },
+                        onClick = { menu = false; editing = true })
+                    DropdownMenuItem(text = { Text("Copy") }, leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+                        onClick = { menu = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString(m.text)) })
+                }
             }
         }
         m.blocked -> Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(12.dp)) {
-            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Block, null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                Spacer(Modifier.width(8.dp)); Text(m.text, color = MaterialTheme.colorScheme.onErrorContainer)
+            Column(Modifier.padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Block, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                    Spacer(Modifier.width(8.dp)); Text(m.text, color = MaterialTheme.colorScheme.onErrorContainer)
+                }
+                if (onRetry != null) {
+                    FilledTonalButton(onClick = onRetry, modifier = Modifier.padding(top = 8.dp)) {
+                        Icon(Icons.Default.Refresh, null); Spacer(Modifier.width(6.dp)); Text("Try again")
+                    }
+                }
             }
         }
         else -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -667,6 +693,25 @@ private fun MessageItem(m: ChatMessage, onIllustrate: (() -> Unit)?, speaking: B
             }
         }
     }
+    if (editing && onEdit != null) EditMessageDialog(m.text, onEdit) { editing = false }
+}
+
+@Composable
+private fun EditMessageDialog(text: String, onSend: (String) -> Unit, onDismiss: () -> Unit) {
+    var t by remember { mutableStateOf(text) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit your message") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(t, { t = it }, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp))
+                Text("The AI's answer to this message (and anything after it) will be written again.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSend(t); onDismiss() }, enabled = t.isNotBlank()) { Text("Send") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 /** Story text with pictures placed in between the paragraphs. */
@@ -1376,3 +1421,4 @@ fun PhoneCheckCard(ui: UiState, vm: AppViewModel, compact: Boolean, firstRun: Bo
         }
     }
 }
+

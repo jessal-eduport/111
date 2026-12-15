@@ -36,7 +36,7 @@ object PhoneCheck {
         }
         val top = maxFreqs.maxOrNull() ?: 0L
         // "Fast" cores: within 80% of the fastest core's speed (the big / prime cores).
-        val fast = if (maxFreqs.isEmpty()) cores / 2 else maxFreqs.count { it >= top * 0.8 }.coerceAtLeast(1)
+        val fast = if (maxFreqs.isEmpty()) cores / 2 else maxFreqs.count { it >= top * 0.92 }.coerceAtLeast(1)
         val dir = context.getExternalFilesDir(null) ?: context.filesDir
         val freeGb = StatFs(dir.path).availableBytes / 1_073_741_824.0
         val chip = if (Build.VERSION.SDK_INT >= 31) listOf(Build.SOC_MANUFACTURER, Build.SOC_MODEL)

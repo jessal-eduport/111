@@ -1,5 +1,12 @@
 # StoryLoom changelog
 
+## v2.7.3
+- **Try again** button when the AI stops or fails: sends your last message again.
+- **Long-press your message** to **Edit and send again** (the AI rewrites its answer) or **Copy** it.
+- Phone check counts fast cores correctly (a Poco X6 has 4 fast cores, so it suggests 4 threads).
+
+Update description: StoryLoom 2.7.3 adds Try again, long-press to edit or copy your message, and a corrected phone check.
+
 ## v2.7.2
 - **Fix for downloaded models crashing (Gemma 3 4B etc.)**: the AI engine is now used exactly the way its makers test it: no built-in chat memory, a fresh start for every reply, and flash attention off (it can crash with Gemma 3 on phone processors). Threads are capped at 4.
 - Removed a stray "[EOG]" that could appear at the end of replies.
