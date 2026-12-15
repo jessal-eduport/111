@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.eduport.storyloom.ui.HomeScreen
 import com.eduport.storyloom.ui.LocalFontScale
 import com.eduport.storyloom.ui.LockScreen
+import com.eduport.storyloom.ui.LibraryScreen
 import com.eduport.storyloom.ui.ModelsScreen
 import com.eduport.storyloom.ui.SettingsScreen
 import com.eduport.storyloom.ui.SetupScreen
@@ -85,6 +86,7 @@ private fun Root(vm: AppViewModel) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     var showSettings by remember { mutableStateOf(false) }
     var showModels by remember { mutableStateOf(false) }
+    var showLibrary by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
 
     LaunchedEffect(ui.toast) {
@@ -105,6 +107,10 @@ private fun Root(vm: AppViewModel) {
     // The lock covers the screens instead of replacing them, so file pickers and typed text survive it.
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     when {
+        showLibrary -> {
+            BackHandler { showLibrary = false }
+            LibraryScreen(ui, vm, onBack = { showLibrary = false })
+        }
         showModels -> {
             BackHandler { showModels = false }
             ModelsScreen(ui, vm, onBack = { showModels = false })
@@ -121,7 +127,7 @@ private fun Root(vm: AppViewModel) {
         // Tablets / big screens: story list on the left, the open story on the right.
         isWideScreen(840) -> Row(Modifier.fillMaxSize()) {
             Box(Modifier.width(380.dp).fillMaxHeight()) {
-                HomeScreen(ui, vm, onSettings = { showSettings = true }, onModels = { showModels = true })
+                HomeScreen(ui, vm, onSettings = { showSettings = true }, onModels = { showModels = true }, onLibrary = { showLibrary = true })
             }
             VerticalDivider()
             Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -135,7 +141,7 @@ private fun Root(vm: AppViewModel) {
             BackHandler { vm.openStory(null) }
             ChatScreen(ui, vm, onBack = { vm.openStory(null) }, onSettings = { showSettings = true })
         }
-        else -> HomeScreen(ui, vm, onSettings = { showSettings = true }, onModels = { showModels = true })
+        else -> HomeScreen(ui, vm, onSettings = { showSettings = true }, onModels = { showModels = true }, onLibrary = { showLibrary = true })
     }
     if (ui.locked) LockScreen(vm)
     }

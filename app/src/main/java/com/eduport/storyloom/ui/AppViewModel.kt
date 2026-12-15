@@ -868,6 +868,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun setAutoIllustrate(v: Boolean) { prefs.autoIllustrate = false; _ui.update { it.copy(autoIllustrate = false) } }
 
+    // ---------- Picture library ----------
+
+    /** Removes a picture from its story and deletes the file. */
+    fun deletePicture(storyId: String, path: String) {
+        updateStory(storyId) { s ->
+            s.copy(messages = s.messages.map { m -> m.copy(illustrations = m.illustrations.filterNot { it.path == path }) })
+        }
+        runCatching { java.io.File(path).delete() }
+        toast("Picture deleted")
+    }
+
+    /** Copies a picture into the phone's Gallery (Pictures/StoryLoom). */
+    fun savePictureToGallery(path: String) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val app = getApplication<Application>()
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "StoryLoom_${System.currentTimeMillis()}.jpg")
+                        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/StoryLoom")
+                    }
+                    val uri = app.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: error("Gallery not available")
+                    app.contentResolver.openOutputStream(uri)!!.use { out -> java.io.File(path).inputStream().use { it.copyTo(out) } }
+                }
+                toast("Saved to Gallery › Pictures › StoryLoom")
+            } catch (t: Throwable) {
+                toast("Couldn't save: ${t.message}")
+            }
+        }
+    }
+
+    fun sharePicture(path: String) {
+        runCatching {
+            val app = getApplication<Application>()
+            val dir = java.io.File(app.cacheDir, "exports").apply { mkdirs() }
+            val f = java.io.File(dir, "StoryLoom picture.jpg")
+            java.io.File(path).copyTo(f, overwrite = true)
+            Exporter.shareFile(app, f, "image/jpeg")
+        }.onFailure { toast("Couldn't share: ${it.message}") }
+    }
+
     // ---------- Stop a picture ----------
 
     private var pictureJob: kotlinx.coroutines.Job? = null

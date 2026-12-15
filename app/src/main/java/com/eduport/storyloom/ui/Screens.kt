@@ -144,7 +144,7 @@ fun PictureModelsCard(ui: UiState, vm: AppViewModel, title: String = "2. Picture
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(ui: UiState, vm: AppViewModel, onSettings: () -> Unit, onModels: () -> Unit) {
+fun HomeScreen(ui: UiState, vm: AppViewModel, onSettings: () -> Unit, onModels: () -> Unit, onLibrary: () -> Unit = {}) {
     var query by remember { mutableStateOf("") }
     var renameId by remember { mutableStateOf<String?>(null) }
     var deleteId by remember { mutableStateOf<String?>(null) }
@@ -158,6 +158,7 @@ fun HomeScreen(ui: UiState, vm: AppViewModel, onSettings: () -> Unit, onModels: 
                 title = { Text("StoryLoom", fontWeight = FontWeight.Bold) },
                 actions = {
                     FilterBadge(ui.adultFilterOn)
+                    IconButton(onClick = onLibrary) { Icon(Icons.Default.PhotoLibrary, "Picture library") }
                     IconButton(onClick = onModels) { Icon(Icons.Default.Memory, "AI models") }
                     IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                 },
@@ -1564,4 +1565,77 @@ private fun KnowledgeDialog(
             }
         },
     )
+}
+
+// ======================= Picture library =======================
+
+private data class LibraryPicture(val storyId: String, val storyTitle: String, val path: String, val caption: String, val time: Long)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LibraryScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
+    val pics = remember(ui.stories) {
+        ui.stories.flatMap { s ->
+            s.messages.flatMap { m -> m.illustrations.map { LibraryPicture(s.id, s.title, it.path, it.caption, m.time) } }
+        }.filter { java.io.File(it.path).exists() }.sortedByDescending { it.time }
+    }
+    var open by remember { mutableStateOf<LibraryPicture?>(null) }
+    var confirmDelete by remember { mutableStateOf<LibraryPicture?>(null) }
+    Scaffold(topBar = {
+        TopAppBar(
+            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            title = { Text("Picture library (${pics.size})") },
+        )
+    }) { pad ->
+        if (pics.isEmpty()) {
+            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.PhotoLibrary, null, Modifier.size(64.dp), tint = MaterialTheme.colorScheme.outline)
+                    Text("No pictures yet", style = MaterialTheme.typography.titleMedium)
+                    Text("Pictures you make in stories and chats appear here.", color = MaterialTheme.colorScheme.outline)
+                }
+            }
+        } else {
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(118.dp),
+                modifier = Modifier.padding(pad).fillMaxSize(),
+                contentPadding = PaddingValues(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(pics.size, key = { pics[it].path }) { i ->
+                    val p = pics[i]
+                    LocalImage(p.path, Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).clickable { open = p })
+                }
+            }
+        }
+    }
+    open?.let { p ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { open = null },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxWidth(0.95f), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(12.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LocalImageFit(p.path, Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)))
+                    Text(p.storyTitle, style = MaterialTheme.typography.titleSmall)
+                    if (p.caption.isNotBlank()) Text(p.caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                    Text(fmtDate(p.time), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = { vm.savePictureToGallery(p.path) }) { Icon(Icons.Default.Download, null); Spacer(Modifier.width(4.dp)); Text("Save") }
+                        OutlinedButton(onClick = { vm.sharePicture(p.path) }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(4.dp)); Text("Share") }
+                        OutlinedButton(onClick = { open = null; onBack(); vm.openStory(p.storyId) }) { Text("Open story") }
+                        TextButton(onClick = { confirmDelete = p; open = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+        }
+    }
+    confirmDelete?.let { p ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete this picture?") },
+            text = { Text("It will be removed from “${p.storyTitle}” too. This can't be undone.") },
+            confirmButton = { TextButton(onClick = { vm.deletePicture(p.storyId, p.path); confirmDelete = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+        )
+    }
 }

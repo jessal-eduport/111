@@ -1,5 +1,10 @@
 # StoryLoom changelog
 
+## v3.1.0
+- **Picture library**: every picture you make, from all stories and chats, in one place (the photo icon on the home screen). Tap a picture to see it big, **Save** it to the phone's Gallery (Pictures › StoryLoom), **Share** it, **Open the story** it came from, or **Delete** it.
+
+Update description: StoryLoom 3.1.0 adds a picture library with save to Gallery, share and delete.
+
 ## v3.0.1
 - **Stop a picture** while it's being drawn: tap Stop next to the progress bar (in stories and chats). Pictures already finished are kept.
 - **Automatic pictures removed**: pictures are only drawn when you tap “Add pictures” or ask for one.
