@@ -1,5 +1,12 @@
 # StoryLoom changelog
 
+## v3.0.0
+Everything from 2.10.0 below, plus:
+- **Make a picture from your own words** in chat: “create a portrait of an old fisherman”, or type anything and tap the 🖼 picture button. Portrait, landscape or square; say a style (anime, sketch…) to use it.
+- The update check now always finds the newest version.
+
+Update description: StoryLoom 3.0.0 makes pictures from your own words in chat and has a more reliable update check.
+
 ## v2.10.0
 - **Make a picture from your own words**: in a chat, type or say “create a portrait of an old fisherman” (or “draw a picture of…”), or type anything and tap the 🖼 picture button next to Send.
 - “portrait” makes a tall picture, “landscape” a wide one, otherwise square. Say a style (anime, pencil sketch, watercolor…) to use it for that picture; otherwise your chosen picture style is used.

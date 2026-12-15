@@ -33,12 +33,14 @@ class Updater(private val context: Context) {
 
     /** Returns the newest release if it is newer than this app, else null. Throws on network errors. */
     suspend fun check(): UpdateInfo? = withContext(Dispatchers.IO) {
-        val conn = URL("https://api.github.com/repos/$REPO/releases?per_page=15").openConnection() as HttpURLConnection
+        val conn = URL("https://api.github.com/repos/$REPO/releases?per_page=60").openConnection() as HttpURLConnection
         conn.setRequestProperty("Accept", "application/vnd.github+json")
         conn.connectTimeout = 15_000; conn.readTimeout = 20_000
         val body = try { conn.inputStream.bufferedReader().readText() } finally { conn.disconnect() }
         lastCheck = System.currentTimeMillis()
         val arr = JSONArray(body)
+        // GitHub may list releases by name, not date ("v2.9.0" before "v2.10.0"), so pick the highest version.
+        var best: UpdateInfo? = null
         for (i in 0 until arr.length()) {
             val r = arr.getJSONObject(i)
             val tag = r.optString("tag_name")
@@ -48,13 +50,12 @@ class Updater(private val context: Context) {
                 .firstOrNull { it.optString("name").endsWith(".apk") } ?: continue
             val version = tag.removePrefix("storyloom-v").substringBefore("-build")
             val build = tag.substringAfter("-build", "0").toIntOrNull() ?: 0
-            // The first matching release is the newest one.
-            return@withContext if (isNewer(version, BuildConfig.VERSION_NAME)) UpdateInfo(
-                version, build, apk.getString("browser_download_url"),
-                r.optString("body").trim(), apk.optLong("size") / 1_048_576,
-            ) else null
+            val cur = best
+            if (cur == null || isNewer(version, cur.version) || (version == cur.version && build > cur.build)) {
+                best = UpdateInfo(version, build, apk.getString("browser_download_url"), r.optString("body").trim(), apk.optLong("size") / 1_048_576)
+            }
         }
-        null
+        return@withContext best?.takeIf { isNewer(it.version, BuildConfig.VERSION_NAME) }
     }
 
     /** Which version the downloaded file is, so an old download isn't installed by mistake. */
