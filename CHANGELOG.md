@@ -1,5 +1,12 @@
 # StoryLoom changelog
 
+## v2.7.2
+- **Fix for downloaded models crashing (Gemma 3 4B etc.)**: the AI engine is now used exactly the way its makers test it: no built-in chat memory, a fresh start for every reply, and flash attention off (it can crash with Gemma 3 on phone processors). Threads are capped at 4.
+- Removed a stray "[EOG]" that could appear at the end of replies.
+- Phone check suggests at most 4 threads.
+
+Update description: StoryLoom 2.7.2 fixes crashes with downloaded models such as Gemma 3 4B.
+
 ## v2.7.1
 - **Crash protection**: if the app closes while the AI is writing, StoryLoom notices on the next start and switches to safer settings by itself, step by step: GPU off for the built-in model, memory 4096 and 4 threads, and finally back to the built-in model. It tells you what it changed.
 - **Last crash report** in Settings › About, with the exact reason, to help fix it.

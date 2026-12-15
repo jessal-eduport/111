@@ -49,7 +49,7 @@ object PhoneCheck {
             else -> Triple("gemma3-1b-qat", "Gemma 3 1B", 2048)
         }
         // Use the fast cores, but never more than 6, and at least 2.
-        val threads = (if (fast in 2..6) fast else if (fast > 6) 6 else 4).coerceIn(2, 6)
+        val threads = (if (fast in 2..4) fast else 4).coerceIn(2, 4)
 
         val notes = buildList {
             add(when {
