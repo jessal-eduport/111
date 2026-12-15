@@ -1220,6 +1220,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addKnowledge(kind: String, title: String, text: String, alwaysUse: Boolean) {
         if (text.isBlank()) return toast("Write or paste something first")
+        // A link pasted into the box: read the page instead of saving the link itself.
+        val t = text.trim()
+        if (Regex("^https?://\\S+$").matches(t)) return importKnowledgeLink(t)
         saveKnowledge(listOf(KnowledgeItem(kind = kind, title = title.trim(), text = text.trim(), alwaysUse = alwaysUse)) + _ui.value.knowledge)
         toast(if (kind == KnowledgeItem.KIND_STORY) "Story saved. The AI will learn its style." else "Saved. The AI will use this.")
     }

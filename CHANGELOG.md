@@ -1,5 +1,10 @@
 # StoryLoom changelog
 
+## v3.3.1
+- Teach the AI: paste a link (ChatGPT, Gemini, Grok share link or any page) straight into the Story, Fact or Note box and StoryLoom reads the page for you.
+
+Update description: StoryLoom 3.3.1 reads links pasted into Teach the AI.
+
 ## v3.3.0
 - **New typing bar**: one steady rounded bar. Mic, picture and send buttons stay in the same place whether or not you are typing; they just grey out when they can't be used.
 - **Voice typing**: tap the mic and your words appear in the box while you talk. When you stop, the text stays in the box so you can fix it, then press Send. (Hands-free mode still sends by itself.)

@@ -1608,7 +1608,7 @@ private fun KnowledgeDialog(
                 OutlinedTextField(title, { title = it }, label = { Text(if (kind == "story") "Story name" else "Topic (optional)") },
                     singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(text, { text = it }, label = { Text(when (kind) {
-                    "story" -> "Paste or write your story"
+                    "story" -> "Paste or write your story (or paste a link)"
                     "note" -> "Note (style wishes, things to avoid…)"
                     else -> "The fact, e.g. a laterite stone weighs about 40 kg"
                 }) }, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 360.dp))
