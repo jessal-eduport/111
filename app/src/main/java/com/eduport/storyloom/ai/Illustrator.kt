@@ -7,6 +7,7 @@ import io.aatricks.llmedge.ImageRuntimeConfig
 import io.aatricks.llmedge.LLMEdge
 import io.aatricks.llmedge.LLMEdgeConfig
 import io.aatricks.llmedge.image.Flux2Klein
+import io.aatricks.llmedge.model.ModelSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,8 +31,49 @@ class Illustrator(private val context: Context, scope: CoroutineScope) {
     private val modelSpecs get() = listOf(Flux2Klein.bonsaiDiffusionModel, Flux2Klein.textEncoder, Flux2Klein.vae)
 
     private val readyMarker = File(context.filesDir, "illustration_models.ready")
+    /** Where each downloaded file is on the phone (one path per line), so drawing never needs the internet. */
+    private val pathsFile = File(context.filesDir, "illustration_models.paths")
 
     val modelsReady: Boolean get() = readyMarker.exists()
+
+    private val fileNames get() = modelSpecs.map { (it as ModelSpec.HuggingFace).filename!!.substringAfterLast('/') }
+    /** Smallest believable size of each file (a cut-off download is smaller). */
+    private val minBytes = listOf(300L shl 20, 500L shl 20, 50L shl 20)
+
+    private fun ok(f: File?, i: Int) = f != null && f.isFile && f.length() >= minBytes[i]
+
+    /** Finds the three files on the phone: saved paths first, then a search of the app's folders. */
+    fun localFiles(): List<File?> {
+        val saved = runCatching { pathsFile.readLines().map { File(it.trim()) } }.getOrNull().orEmpty()
+        val roots = listOfNotNull(context.filesDir, context.getExternalFilesDir(null), context.cacheDir, context.externalCacheDir)
+        val names = fileNames
+        return names.indices.map { i ->
+            saved.getOrNull(i)?.takeIf { ok(it, i) }
+                ?: roots.asSequence().flatMap { r -> r.walkTopDown().maxDepth(8).filter { it.isFile && it.name == names[i] } }
+                    .filter { ok(it, i) }.maxByOrNull { it.length() }
+        }
+    }
+
+    private fun savePaths(files: List<File?>) {
+        if (files.all { it != null }) pathsFile.writeText(files.joinToString("\n") { it!!.absolutePath })
+    }
+
+    /** null = all good, otherwise what is wrong (in simple words). */
+    fun checkFiles(): String? {
+        val files = localFiles()
+        val missing = files.indices.filter { !ok(files[it], it) }
+        if (missing.isEmpty()) { savePaths(files); readyMarker.writeText("ok"); return null }
+        return "Picture file " + missing.joinToString(", ") { "${it + 1}" } + " of 3 is missing or broken"
+    }
+
+    /** Deletes the picture files so they can be downloaded again from the start. */
+    fun deleteAll() {
+        localFiles().forEach { it?.delete() }
+        val roots = listOfNotNull(context.filesDir, context.getExternalFilesDir(null), context.cacheDir, context.externalCacheDir)
+        val names = fileNames
+        roots.forEach { r -> r.walkTopDown().maxDepth(8).filter { f -> f.isFile && names.any { n -> f.name.startsWith(n) } }.forEach { it.delete() } }
+        readyMarker.delete(); pathsFile.delete()
+    }
 
     /**
      * Downloads the three picture-model files (~3.7 GB total). [onProgress] gets 0..1 and a label
@@ -44,14 +86,16 @@ class Illustrator(private val context: Context, scope: CoroutineScope) {
 
     private suspend fun downloadInner(onProgress: (Float, String) -> Unit) {
         val specs = modelSpecs
+        val have = localFiles().toMutableList()
         specs.forEachIndexed { i, spec ->
             val name = "Picture model ${i + 1} of ${specs.size}"
+            if (ok(have[i], i)) { onProgress((i + 1f) / specs.size, "$name • already on the phone ✓"); return@forEachIndexed }
             var attempt = 0
             while (true) {
                 try {
                     onProgress(i.toFloat() / specs.size, "$name • starting…")
                     var t0 = System.nanoTime(); var b0 = -1L; var speed = 0L
-                    edge.models.prefetch(spec) { ev ->
+                    have[i] = edge.models.prefetch(spec) { ev ->
                         val total = ev.totalBytes ?: 0L
                         val done = ev.downloadedBytes
                         val now = System.nanoTime()
@@ -80,6 +124,10 @@ class Illustrator(private val context: Context, scope: CoroutineScope) {
                 }
             }
         }
+        val found = localFiles().mapIndexed { i, f -> f ?: have[i] }
+        val bad = found.indices.filter { !ok(found[it], it) }
+        if (bad.isNotEmpty()) throw Exception("Picture file ${bad.first() + 1} of 3 did not download fully. Tap Download again.")
+        savePaths(found)
         readyMarker.writeText("ok")
         onProgress(1f, "Done")
     }
@@ -93,11 +141,21 @@ class Illustrator(private val context: Context, scope: CoroutineScope) {
         onStep: (step: Int, total: Int) -> Unit = { _, _ -> },
         width: Int = 512, height: Int = 512,
     ): String = withContext(Dispatchers.IO) {
+        // Use the files already on the phone, so drawing works fully offline (earlier versions
+        // asked huggingface.co first and failed without internet).
+        val files = localFiles()
+        val bad = files.indices.filter { !ok(files[it], it) }
+        if (bad.isNotEmpty()) throw IllegalStateException("The picture AI files are missing or broken. Open Settings › Pictures and tap Repair.")
+        savePaths(files)
         val request = Flux2Klein.bonsaiImageRequest(
             prompt = "$prompt. Style: $style, detailed illustration",
             width = width,
             height = height,
             steps = 4,
+        ).copy(
+            model = ModelSpec.LocalFile(files[0]!!, Flux2Klein.bonsaiDiffusionModel.hints),
+            textEncoder = ModelSpec.LocalFile(files[1]!!, Flux2Klein.textEncoder.hints),
+            vae = ModelSpec.LocalFile(files[2]!!, Flux2Klein.vae.hints),
         )
         // Stream the drawing so each step can be shown on screen.
         var bitmap: Bitmap? = null

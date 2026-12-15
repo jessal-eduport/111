@@ -132,8 +132,18 @@ fun PictureModelsCard(ui: UiState, vm: AppViewModel, title: String = "2. Picture
     SetupCard(title) {
         Text("Draws pictures in between your stories. Each picture takes about 1–3 minutes on the tablet.")
         val d = ui.pictureDownload
+        var confirmAgain by remember { mutableStateOf(false) }
         when {
-            ui.pictureModelsReady -> Text("Ready ✓")
+            ui.pictureModelsReady -> {
+                Text("Ready ✓")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = vm::repairPictureModels) {
+                        Icon(Icons.Default.Build, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Repair")
+                    }
+                    TextButton(onClick = { confirmAgain = true }) { Text("Download again") }
+                }
+                Hint("Pictures failing? Repair checks the files on your phone and downloads only what is missing.")
+            }
             d.running -> {
                 LinearProgressIndicator(progress = { d.progress }, Modifier.fillMaxWidth())
                 Text("${(d.progress * 100).toInt()}% • ${d.label}")
@@ -141,9 +151,19 @@ fun PictureModelsCard(ui: UiState, vm: AppViewModel, title: String = "2. Picture
             }
             else -> {
                 d.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Button(onClick = vm::downloadPictureModels) { Text(if (d.error != null) "Retry" else "Download picture AI") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = vm::downloadPictureModels) { Text(if (d.error != null) "Retry" else "Download picture AI") }
+                    if (d.error != null) TextButton(onClick = { confirmAgain = true }) { Text("Start again from zero") }
+                }
             }
         }
+        if (confirmAgain) AlertDialog(
+            onDismissRequest = { confirmAgain = false },
+            title = { Text("Download the picture AI again?") },
+            text = { Text("This deletes the picture AI files (about 3.7 GB) and downloads them fresh. Use Wi-Fi.") },
+            confirmButton = { TextButton(onClick = { confirmAgain = false; vm.redownloadPictureModels() }) { Text("Download again") } },
+            dismissButton = { TextButton(onClick = { confirmAgain = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -328,9 +348,17 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
             if (moving) followBottom = !canGoDown
         }
     }
-    // A new message (yours or the AI's) brings you to the bottom.
-    LaunchedEffect(story.id, itemCount) {
-        if (itemCount > 0) { followBottom = true; listState.scrollToItem(itemCount - 1, Int.MAX_VALUE / 4) }
+    // Opening a story or sending your own message brings you to the bottom. When the AI finishes,
+    // the page only moves if you were already following at the bottom: no jump if you scrolled up.
+    var seenCount by remember(story.id) { mutableStateOf(-1) }
+    LaunchedEffect(story.id, story.messages.size, busyHere) {
+        val n = story.messages.size
+        val opened = seenCount < 0
+        val userSent = n > seenCount && story.messages.lastOrNull()?.fromUser == true
+        seenCount = n
+        if (itemCount == 0) return@LaunchedEffect
+        if (opened || userSent) { followBottom = true; listState.scrollToItem(itemCount - 1, Int.MAX_VALUE / 4) }
+        else if (followBottom && !listState.isScrollInProgress) listState.scrollToItem(itemCount - 1, Int.MAX_VALUE / 4)
     }
     // While writing: keep the newest words in view, a little at a time, without jumping to the start of the scene.
     LaunchedEffect(ui.streamingText.length) {
@@ -1232,6 +1260,7 @@ fun ModelsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
     var showAdd by remember { mutableStateOf(false) }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::importAnyModel) }
     var deleteId by remember { mutableStateOf<String?>(null) }
+    var repairId by remember { mutableStateOf<String?>(null) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -1316,6 +1345,7 @@ fun ModelsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
                             ModelDownloader.State.Ready -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (!active) Button(onClick = { vm.useModel(m.id) }) { Text("Use this model") }
                                 else Text("Ready ✓", modifier = Modifier.align(Alignment.CenterVertically))
+                                TextButton(onClick = { repairId = m.id }) { Text("Repair") }
                                 TextButton(onClick = { deleteId = m.id }) { Text("Delete") }
                             }
                         }
@@ -1353,6 +1383,17 @@ fun ModelsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit) {
             text = { Text("This frees the storage. Your stories and chats are kept. You can download it again later.") },
             confirmButton = { TextButton(onClick = { vm.deleteModel(id); deleteId = null }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { deleteId = null }) { Text("Cancel") } },
+        )
+    }
+    repairId?.let { id ->
+        val m = ui.models.firstOrNull { it.info.id == id }?.info
+        AlertDialog(
+            onDismissRequest = { repairId = null },
+            title = { Text("Repair ${m?.name}?") },
+            text = { Text("Use this if this AI crashes, gives errors or writes nonsense. It deletes the file and downloads it again" +
+                (m?.let { if (it.sizeMb > 0) " (%.1f GB)".format(it.sizeMb / 1024.0) else "" } ?: "") + ". Your stories and chats are kept. Use Wi-Fi.") },
+            confirmButton = { TextButton(onClick = { vm.redownloadModel(id); repairId = null }) { Text("Download again") } },
+            dismissButton = { TextButton(onClick = { repairId = null }) { Text("Cancel") } },
         )
     }
 }

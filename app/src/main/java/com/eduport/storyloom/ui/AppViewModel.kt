@@ -282,6 +282,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Repair: checks the picture files on the phone and downloads only what is missing or broken. */
+    fun repairPictureModels() {
+        val ill = illustrator ?: return
+        if (_ui.value.pictureDownload.running) return
+        viewModelScope.launch {
+            val problem = withContext(Dispatchers.IO) { ill.checkFiles() }
+            if (problem == null) {
+                _ui.update { it.copy(pictureModelsReady = true) }
+                toast("Picture AI checked: all 3 files are fine ✓")
+            } else {
+                toast("$problem. Downloading only what is missing…")
+                _ui.update { it.copy(pictureModelsReady = false) }
+                downloadPictureModels()
+            }
+        }
+    }
+
+    /** Download again: deletes all picture files and downloads them fresh. */
+    fun redownloadPictureModels() {
+        val ill = illustrator ?: return
+        if (_ui.value.pictureDownload.running || _ui.value.illustrating != null) return toast("Wait until the picture is finished")
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { ill.deleteAll() }
+            _ui.update { it.copy(pictureModelsReady = false) }
+            downloadPictureModels()
+        }
+    }
+
     fun skipSetup() = _ui.update { it.copy(skippedSetup = true) }
 
     // ---------- Models ----------
@@ -306,6 +334,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ggufDownloader.delete(m)
         }
         toast("${m.name} deleted")
+    }
+
+    /** Repair a chat AI: delete its file and download it again (if it crashes, errors or the download was broken). */
+    fun redownloadModel(id: String) {
+        val m = allModels().firstOrNull { it.id == id } ?: return
+        if (_ui.value.generating) return toast("Wait until the AI finishes writing")
+        if (m.isBuiltin) { liteEngine.close(); downloader.deleteModel() } else {
+            if (prefs.activeModelId == id) ggufEngine.close()
+            ggufDownloader.delete(m)
+        }
+        downloadModel(id)
     }
 
     fun useModel(id: String) {
@@ -640,8 +679,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 userStopped = false
-                save(current.copy(messages = current.messages + added, updatedAt = System.currentTimeMillis()))
-                _ui.update { it.copy(generating = false, genStoryId = null, streamingText = "", genStatus = "") }
+                // One screen update: the finished scene replaces the live text in the same moment
+                // (two updates made the scene show twice for a blink and the page jump).
+                repo.save(current.copy(messages = current.messages + added, updatedAt = System.currentTimeMillis()))
+                val all = repo.loadAll()
+                _ui.update { it.copy(stories = all, generating = false, genStoryId = null, streamingText = "", genStatus = "") }
 
                 val storyMsg = added.first()
                 // Hands-free: read the reply aloud, then listen again.
