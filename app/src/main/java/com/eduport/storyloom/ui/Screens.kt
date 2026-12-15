@@ -757,6 +757,7 @@ fun LocalImage(path: String, modifier: Modifier) {
 enum class SettingsPage(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     MODELS("AI model & speed", Icons.Default.Memory),
     WRITING("Story writing", Icons.Default.EditNote),
+    TEACH("Teach the AI", Icons.Default.School),
     VOICE("Talking", Icons.Default.RecordVoiceOver),
     PICTURES("Pictures", Icons.Default.Image),
     SAFETY("Safety & app lock", Icons.Default.Shield),
@@ -779,6 +780,11 @@ private fun SettingsPage.subtitle(ui: UiState): String = when (this) {
     SettingsPage.SAFETY -> (if (ui.adultFilterOn) "18+ blocked" else "18+ allowed") + if (ui.hasPin) " • PIN lock on" else " • no lock"
     SettingsPage.LOOK -> "Text ${(ui.fontScale * 100).toInt()}% • " + when (ui.theme) { "light" -> "Light"; "dark" -> "Dark"; else -> "Phone setting" }
     SettingsPage.BACKUP -> "Save or restore all stories and pictures"
+    SettingsPage.TEACH -> ui.knowledge.let { k ->
+        val f = k.count { it.kind != com.eduport.storyloom.data.KnowledgeItem.KIND_STORY }
+        val st = k.size - f
+        if (k.isEmpty()) "Add facts and your own stories" else "$f facts • $st stories"
+    }
     SettingsPage.ABOUT -> "StoryLoom $APP_VERSION" + (ui.update?.let { " • update v${it.version} available" } ?: "")
 }
 
@@ -919,6 +925,7 @@ private fun SettingsPageContent(page: SettingsPage, ui: UiState, vm: AppViewMode
                             "or Manglish and it answers the same way. Other languages work best with Gemma 3 4B or Qwen3 4B.")
                     }
                 }
+                SettingsPage.TEACH -> TeachPage(ui, vm)
                 SettingsPage.VOICE -> SettingsCard("Offline voice") {
                     Text("Speak your scenarios and commands. Hands-free mode (headset icon in a story) listens, writes, reads the reply aloud and listens again.",
                         style = MaterialTheme.typography.bodySmall)
@@ -1423,3 +1430,101 @@ fun PhoneCheckCard(ui: UiState, vm: AppViewModel, compact: Boolean, firstRun: Bo
     }
 }
 
+
+// ======================= Teach the AI =======================
+
+@Composable
+private fun TeachPage(ui: UiState, vm: AppViewModel) {
+    val K = com.eduport.storyloom.data.KnowledgeItem
+    var adding by remember { mutableStateOf<String?>(null) }   // kind being added
+    var editing by remember { mutableStateOf<com.eduport.storyloom.data.KnowledgeItem?>(null) }
+    var filter by remember { mutableStateOf("all") }
+    val importStory = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importKnowledge(it, K.KIND_STORY) } }
+    val importFacts = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importKnowledge(it, K.KIND_FACT) } }
+
+    SettingsCard("Teach the AI") {
+        Text("Add facts and your own stories. While writing, the AI uses the ones that match the scene, " +
+            "so you can add as many as you like. Stories you add teach it your style.", style = MaterialTheme.typography.bodySmall)
+        Hint("Example fact: “Laterite stone: one block weighs about 40 kg. Workers carry it on their head at construction sites.”")
+        Hint("You can also say in hands-free mode: “remember that …”.")
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { adding = K.KIND_FACT }) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(4.dp)); Text("Fact") }
+            Button(onClick = { adding = K.KIND_STORY }) { Icon(Icons.Default.MenuBook, null); Spacer(Modifier.width(4.dp)); Text("Story") }
+            OutlinedButton(onClick = { adding = K.KIND_NOTE }) { Text("Note") }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { importStory.launch(arrayOf("text/*")) }) { Icon(Icons.Default.FileOpen, null); Spacer(Modifier.width(4.dp)); Text("Import story (.txt)") }
+            TextButton(onClick = { importFacts.launch(arrayOf("text/*")) }) { Text("Import facts (.txt, one per line)") }
+        }
+    }
+
+    if (ui.knowledge.isNotEmpty()) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("all" to "All (${ui.knowledge.size})", K.KIND_FACT to "Facts", K.KIND_STORY to "Stories", K.KIND_NOTE to "Notes").forEach { (k, l) ->
+                FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(l) })
+            }
+        }
+    }
+    ui.knowledge.filter { filter == "all" || it.kind == filter }.forEach { item ->
+        Card(Modifier.fillMaxWidth().clickable { editing = item }) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(when (item.kind) { K.KIND_STORY -> Icons.Default.MenuBook; K.KIND_NOTE -> Icons.Default.StickyNote2; else -> Icons.Default.Lightbulb },
+                    null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(item.title.ifBlank { item.text.take(60) }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text((if (item.alwaysUse) "★ Always used • " else "") + (if (item.kind == K.KIND_STORY) "${item.text.length / 5} words" else item.text.take(90)),
+                        style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = item.enabled, onCheckedChange = { vm.updateKnowledge(item.copy(enabled = it)) })
+            }
+        }
+    }
+
+    adding?.let { kind ->
+        KnowledgeDialog(null, kind, onSave = { t, x, a -> vm.addKnowledge(kind, t, x, a) }, onDelete = null) { adding = null }
+    }
+    editing?.let { item ->
+        KnowledgeDialog(item, item.kind, onSave = { t, x, a -> vm.updateKnowledge(item.copy(title = t.trim(), text = x.trim(), alwaysUse = a)) },
+            onDelete = { vm.deleteKnowledge(item.id) }) { editing = null }
+    }
+}
+
+@Composable
+private fun KnowledgeDialog(
+    item: com.eduport.storyloom.data.KnowledgeItem?, kind: String,
+    onSave: (String, String, Boolean) -> Unit, onDelete: (() -> Unit)?, onDismiss: () -> Unit,
+) {
+    var title by remember { mutableStateOf(item?.title ?: "") }
+    var text by remember { mutableStateOf(item?.text ?: "") }
+    var always by remember { mutableStateOf(item?.alwaysUse ?: false) }
+    val what = when (kind) { "story" -> "story"; "note" -> "note"; else -> "fact" }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (item == null) "Add a $what" else "Edit $what") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text(if (kind == "story") "Story name" else "Topic (optional)") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(text, { text = it }, label = { Text(when (kind) {
+                    "story" -> "Paste or write your story"
+                    "note" -> "Note (style wishes, things to avoid…)"
+                    else -> "The fact, e.g. a laterite stone weighs about 40 kg"
+                }) }, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 360.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = always, onCheckedChange = { always = it })
+                    Text(if (kind == "story") "Always use this as my style example" else "Always use (not only when it matches)",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(title, text, always); onDismiss() }, enabled = text.isNotBlank()) { Text("Save") } },
+        dismissButton = {
+            Row {
+                if (onDelete != null) TextButton(onClick = { onDelete(); onDismiss() }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}

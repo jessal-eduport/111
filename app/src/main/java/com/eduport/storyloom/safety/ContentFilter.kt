@@ -105,6 +105,7 @@ object ContentFilter {
         bible: String = "",
         language: String = "English",
         favourites: String = "",
+        taught: String = "",
     ): String {
         val base = if (chatMode) """
             You are StoryLoom, a friendly offline assistant. Answer clearly and helpfully.
@@ -128,7 +129,8 @@ object ContentFilter {
         }
         val setup = if (bible.isNotBlank()) "\n\nSTORY SETUP (follow this):\n$bible" else ""
         val memory = if (summary.isNotBlank()) "\n\nMAIN POINTS OF THE STORY SO FAR (stay consistent with these):\n$summary" else ""
-        return "$base$style\n$rating$setup$memory$fav"
+        val teach = if (taught.isNotBlank()) "\n\n$taught" else ""
+        return "$base$style\n$rating$setup$teach$memory$fav"
     }
 
     /** Talking to one character from a story. */

@@ -1,5 +1,11 @@
 # StoryLoom changelog
 
+## v2.8.0
+- **Teach the AI** (Settings): add facts (“a laterite stone weighs about 40 kg”), your own stories (big or small, paste or import a .txt) and notes. While writing, the AI uses only the ones that match the scene, so the collection can grow as big as you like without slowing it down. Your stories teach it your style. Say “remember that …” in hands-free mode to add a fact by voice.
+- **Long stories are safer**: the conversation sent to downloaded models is cut to fit their memory, so it can't overflow.
+
+Update description: StoryLoom 2.8.0 adds Teach the AI (facts, your stories and notes) and safer long stories.
+
 ## v2.7.3
 - **Try again** button when the AI stops or fails: sends your last message again.
 - **Long-press your message** to **Edit and send again** (the AI rewrites its answer) or **Copy** it.

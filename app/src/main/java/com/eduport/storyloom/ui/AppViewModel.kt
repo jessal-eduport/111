@@ -23,6 +23,8 @@ import com.eduport.storyloom.ai.Updater
 import com.eduport.storyloom.ai.VoiceInput
 import com.eduport.storyloom.data.ChatMessage
 import com.eduport.storyloom.data.Illustration
+import com.eduport.storyloom.data.KnowledgeItem
+import com.eduport.storyloom.data.KnowledgeStore
 import com.eduport.storyloom.data.ModelCatalog
 import com.eduport.storyloom.data.ModelInfo
 import com.eduport.storyloom.data.Prefs
@@ -106,6 +108,7 @@ data class UiState(
     val phone: PhoneReport? = null,
     val crashNotice: String? = null,          // shown once after the AI crashed the app
     val lastCrash: String = "",
+    val knowledge: List<KnowledgeItem> = emptyList(),
     val showPhoneCheck: Boolean = false,      // first-run "your phone" card
     val locked: Boolean = false,
     val toast: String? = null,
@@ -125,6 +128,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var ttsReady = false
     private val voice = VoiceInput()
     private val updater = Updater(app)
+    private val knowledgeStore = KnowledgeStore(app)
     private var voiceJob: Job? = null
     private var emptyListens = 0
 
@@ -189,7 +193,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Did the app die while the AI was running last time? Switch to safer settings.
         CrashGuard.checkOnStart(getApplication())?.let { what -> recoverFromCrash(what) }
-        _ui.update { it.copy(lastCrash = CrashGuard.lastReport(getApplication())) }
+        _ui.update { it.copy(lastCrash = CrashGuard.lastReport(getApplication()), knowledge = knowledgeStore.load()) }
         // Check what this phone can handle; show the suggestion once after installing.
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { PhoneCheck.run(getApplication()) }.getOrNull() }
@@ -507,10 +511,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     systemInstruction = if (story.isCharacter) {
                         val c = story.characters.firstOrNull() ?: StoryCharacter("the character")
                         ContentFilter.characterInstruction(filterOn, c.name, c.nature, c.details,
-                            listOf(story.mainIdea, story.summary).filter { it.isNotBlank() }.joinToString("\n"), prefs.storyLanguage)
+                            listOf(story.mainIdea, story.summary, taughtFor(prompt, story)).filter { it.isNotBlank() }.joinToString("\n"), prefs.storyLanguage)
                     } else ContentFilter.systemInstruction(
                         filterOn, prefs.storyLength.words, story.isChat, prefs.simpleEnglish, story.summary,
-                        if (story.isChat) "" else story.bible, prefs.storyLanguage, favourites()),
+                        if (story.isChat) "" else story.bible, prefs.storyLanguage, favourites(), taughtFor(prompt, story)),
                     history = recent,
                     userText = prompt + ContentFilter.styleReminder(prefs.storyLanguage, prefs.simpleEnglish),
                     temperature = prefs.creativity,
@@ -1013,6 +1017,55 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(showPhoneCheck = false) }
     }
 
+    // ---------- Teach the AI ----------
+
+    /** The taught facts / user stories that match this message (only those, so the list can grow). */
+    private fun taughtFor(prompt: String, story: Story): String = runCatching {
+        val lastScene = story.messages.lastOrNull { !it.fromUser && !it.blocked && !it.chapter }?.text?.takeLast(800) ?: ""
+        KnowledgeStore.select(_ui.value.knowledge, "$prompt ${story.bible} ${story.title} $lastScene")
+    }.getOrDefault("")
+
+    private fun saveKnowledge(list: List<KnowledgeItem>) {
+        knowledgeStore.save(list)
+        _ui.update { it.copy(knowledge = list) }
+    }
+
+    fun addKnowledge(kind: String, title: String, text: String, alwaysUse: Boolean) {
+        if (text.isBlank()) return toast("Write or paste something first")
+        saveKnowledge(listOf(KnowledgeItem(kind = kind, title = title.trim(), text = text.trim(), alwaysUse = alwaysUse)) + _ui.value.knowledge)
+        toast(if (kind == KnowledgeItem.KIND_STORY) "Story saved. The AI will learn its style." else "Saved. The AI will use this.")
+    }
+
+    fun updateKnowledge(item: KnowledgeItem) = saveKnowledge(_ui.value.knowledge.map { if (it.id == item.id) item else it })
+    fun deleteKnowledge(id: String) = saveKnowledge(_ui.value.knowledge.filterNot { it.id == id })
+
+    /** Imports a .txt file as a story (or as facts, one per line). */
+    fun importKnowledge(uri: Uri, kind: String) {
+        viewModelScope.launch {
+            try {
+                val app = getApplication<Application>()
+                val (name, text) = withContext(Dispatchers.IO) {
+                    val n = app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: "Imported"
+                    val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                    if (bytes.size > 3_000_000) error("File is too big (max 3 MB of text)")
+                    n.substringBeforeLast('.') to String(bytes, Charsets.UTF_8)
+                }
+                if (text.isBlank()) error("The file is empty")
+                if (kind == KnowledgeItem.KIND_FACT) {
+                    val facts = text.lines().map { it.trim().trimStart('-', '*', '•', ' ') }.filter { it.length > 3 }.take(500)
+                    saveKnowledge(facts.map { KnowledgeItem(kind = KnowledgeItem.KIND_FACT, text = it) } + _ui.value.knowledge)
+                    toast("Added ${facts.size} facts")
+                } else {
+                    saveKnowledge(listOf(KnowledgeItem(kind = KnowledgeItem.KIND_STORY, title = name, text = text.trim())) + _ui.value.knowledge)
+                    toast("Story “$name” added")
+                }
+            } catch (t: Throwable) {
+                toast("Import failed: ${t.message}")
+            }
+        }
+    }
+
     // ---------- In-app updates ----------
 
     fun checkForUpdate(manual: Boolean = true) {
@@ -1298,6 +1351,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             story == null -> { toast("Open a story or chat first"); again() }
             t.startsWith("read it") || t.startsWith("read again") || t.startsWith("read that") || t == "read" -> {
                 if (lastAi >= 0) speak("${story.id}#$lastAi", story.messages[lastAi].text, fromHandsFree = true) else again()
+            }
+            t.startsWith("remember that ") || t.startsWith("remember ") -> {
+                val fact = said.trim().replaceFirst(Regex("(?i)^remember( that)?\\s*"), "").trim()
+                if (fact.isNotBlank()) addKnowledge(KnowledgeItem.KIND_FACT, "", fact.replaceFirstChar { it.uppercase() }, false)
+                again()
             }
             t.contains("what happens next") || t.contains("give me ideas") || t == "ideas" -> {
                 if (!story.isChat) suggestNext(speakThem = true) else again()

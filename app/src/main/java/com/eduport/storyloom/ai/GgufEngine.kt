@@ -23,6 +23,7 @@ class GgufEngine : ChatEngine {
 
     private var llm: SmolLM? = null
     private var loadedPath: String? = null
+    private var ctx = 4096
     private val lock = Mutex()
 
     override val isLoaded: Boolean get() = llm != null
@@ -47,18 +48,30 @@ class GgufEngine : ChatEngine {
                 ),
             )
             llm = m
+            ctx = contextSize
             loadedPath = file.absolutePath
             backendName = "CPU · $t threads · memory $contextSize"
         }
     }
 
-    /** One prompt containing the recent conversation and the new message. */
-    private fun render(history: List<ChatMessage>, userText: String): String {
-        val recent = history.filter { !it.blocked && !it.chapter && it.text.isNotBlank() }.takeLast(6)
+    /**
+     * One prompt containing the recent conversation and the new message. The history is cut to
+     * fit the model's memory (about 3 characters per token), leaving room for the instructions
+     * and the reply, so long stories never overflow it.
+     */
+    private fun render(history: List<ChatMessage>, userText: String, systemChars: Int): String {
+        var budget = (ctx * 3 - systemChars - userText.length - 3500).coerceAtLeast(1200)
+        val recent = ArrayList<ChatMessage>()
+        for (m in history.filter { !it.blocked && !it.chapter && it.text.isNotBlank() }.asReversed()) {
+            if (recent.size >= 6) break
+            val len = minOf(m.text.length, 3000)
+            if (len > budget) break
+            recent.add(0, m.copy(text = m.text.take(3000))); budget -= len
+        }
         if (recent.isEmpty()) return userText
         return buildString {
             append("Earlier in this conversation:\n\n")
-            recent.forEach { m -> append(if (m.fromUser) "USER: " else "YOU: ").append(m.text.take(4000)).append("\n\n") }
+            recent.forEach { m -> append(if (m.fromUser) "USER: " else "YOU: ").append(m.text).append("\n\n") }
             append("Now the user says:\n").append(userText)
         }
     }
@@ -85,7 +98,7 @@ class GgufEngine : ChatEngine {
         temperature: Float,
     ): Flow<String> = flow {
         val sb = StringBuilder()
-        runTurn(systemInstruction, render(history, userText)) { piece ->
+        runTurn(systemInstruction, render(history, userText, systemInstruction.length)) { piece ->
             sb.append(piece)
             emit(sb.toString())
         }
