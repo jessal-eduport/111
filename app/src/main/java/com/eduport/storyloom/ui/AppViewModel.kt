@@ -658,11 +658,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 engine.close()
                 _ui.update { it.copy(illustrating = "Drawing your picture…", illustrateProgress = 0f) }
                 val started = System.currentTimeMillis()
-                val path = ill.illustrate(subject, style, story.id, { step, total ->
+                val path = ill.illustrate(subject, style, story.id, width = w, height = h, onStep = { step: Int, total: Int ->
                     val secs = (System.currentTimeMillis() - started) / 1000
                     _ui.update { it.copy(illustrating = "Drawing your picture • step $step of $total • ${secs}s",
                         illustrateProgress = if (total > 0) step.toFloat() / total else 0f) }
-                }, w, h)
+                })
                 val shape = if (w > h) "landscape" else if (h > w) "portrait" else "square"
                 updateStory(story.id) { s ->
                     s.copy(messages = s.messages + ChatMessage(false, "Here is your picture ($shape).",
@@ -721,13 +721,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     _ui.update { it.copy(illustrating = "Drawing picture ${i + 1} of ${scenes.size}… (about 1–3 min)", illustrateProgress = i.toFloat() / scenes.size) }
                     val started = System.currentTimeMillis()
-                    val path = ill.illustrate(scene, style, storyId) { step, total ->
+                    val path = ill.illustrate(scene, style, storyId, onStep = { step, total ->
                         val secs = (System.currentTimeMillis() - started) / 1000
                         val part = if (total > 0) step.toFloat() / total else 0f
                         _ui.update { it.copy(
                             illustrating = "Drawing picture ${i + 1} of ${scenes.size} • step $step of $total • ${secs}s",
                             illustrateProgress = (i + part) / scenes.size) }
-                    }
+                    })
                     val after = ((i + 1) * paragraphs.size / (scenes.size + 1)).coerceIn(0, maxOf(0, paragraphs.size - 1))
                     added += Illustration(path, after, scene)
                     // Save after each picture so it appears straight away.
