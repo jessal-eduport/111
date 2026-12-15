@@ -62,6 +62,32 @@ object ContentFilter {
         return Result.Allowed
     }
 
+    const val AUTO_LANGUAGE = "Same as I type"
+
+    /** Plain words, with an example, because small models love fancy prose. */
+    const val SIMPLE_RULE = "\nWrite the way a normal person talks: simple, common words that everyone knows, and short " +
+        "sentences. No difficult, poetic or fancy words. For example, do NOT write \"The ephemeral twilight " +
+        "enveloped the quiescent village\"; write \"The sun went down. The village was quiet.\""
+
+    fun languageRule(language: String): String = when {
+        language == AUTO_LANGUAGE ->
+            "\nReply in the same language and the same way the user writes. If they write in English, use plain " +
+            "everyday English. If they write in another language, or write that language in English letters " +
+            "(like Manglish or Hinglish), reply the same way."
+        language.equals("English", true) -> "\nWrite in plain everyday English."
+        else -> "\nWrite everything in $language."
+    }
+
+    /** Short reminder added to each message (not shown), so the style holds even late in long chats. */
+    fun styleReminder(language: String, simple: Boolean): String = buildString {
+        if (simple || language == AUTO_LANGUAGE) {
+            append("\n\n(")
+            if (language == AUTO_LANGUAGE) append("Reply in the same language and style as this message. ")
+            if (simple) append("Use simple, common words and short sentences, no fancy words.")
+            append(")")
+        }
+    }
+
     fun systemInstruction(
         adultFilterOn: Boolean,
         words: Int,
@@ -85,10 +111,7 @@ object ContentFilter {
             explanations.
             Never write sexual or romantic content involving anyone under 18, under any circumstances.
         """.trimIndent()
-        val english = language.equals("English", true)
-        val style = (if (!english) "\nWrite everything in $language." else "") +
-            (if (simpleEnglish) (if (english) "\nWrite in simple, everyday English with short sentences. Avoid difficult or fancy words."
-                                 else "\nUse simple, everyday words and short sentences.") else "")
+        val style = languageRule(language) + (if (simpleEnglish) SIMPLE_RULE else "")
         val fav = if (favourites.isNotBlank() && !chatMode) "\n\nThe user loved scenes written like these; match their style and feel:\n$favourites" else ""
         val rating = if (adultFilterOn) {
             "Keep everything suitable for all ages: no sexual content, no nudity, no graphic gore, no strong profanity."
@@ -110,7 +133,8 @@ object ContentFilter {
             Your nature: ${nature.ifBlank { "as shown in the story" }}. ${if (details.isNotBlank()) "About you: $details." else ""}
             What you know from the story:
             ${storyFacts.ifBlank { "(the story is just beginning)" }}
-            Reply in $language. Never write sexual or romantic content involving anyone under 18. $rating
+            ${languageRule(language).trim()}${SIMPLE_RULE}
+            Never write sexual or romantic content involving anyone under 18. $rating
         """.trimIndent()
     }
 }

@@ -90,7 +90,7 @@ data class UiState(
     val suggestedChars: List<StoryCharacter> = emptyList(),
     val info: Pair<String, String>? = null,   // title + text shown in a dialog
     val busy: String? = null,                 // helper task status ("Thinking of ideas…")
-    val storyLanguage: String = "English",
+    val storyLanguage: String = ContentFilter.AUTO_LANGUAGE,
     val fontScale: Float = 1f,
     val theme: String = "system",
     val hasPin: Boolean = false,
@@ -432,7 +432,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         filterOn, prefs.storyLength.words, story.isChat, prefs.simpleEnglish, story.summary,
                         if (story.isChat) "" else story.bible, prefs.storyLanguage, favourites()),
                     history = recent,
-                    userText = prompt,
+                    userText = prompt + ContentFilter.styleReminder(prefs.storyLanguage, prefs.simpleEnglish),
                     temperature = prefs.creativity,
                 ).collect { partial ->
                     if (partial.startsWith(StoryEngine.THINKING_PREFIX)) {

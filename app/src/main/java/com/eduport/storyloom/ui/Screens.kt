@@ -53,6 +53,7 @@ val LocalFontScale = staticCompositionLocalOf { 1f }
 
 val MOODS = listOf("funny", "scary", "sad", "romantic", "exciting", "calm")
 val LANGUAGES = listOf("English", "Malayalam", "Hindi", "Tamil", "Kannada", "Telugu", "Arabic")
+val STORY_LANGUAGES = listOf(com.eduport.storyloom.safety.ContentFilter.AUTO_LANGUAGE) + LANGUAGES
 
 // ======================= Setup (first install) =======================
 
@@ -728,8 +729,8 @@ fun SettingsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onModels: 
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Simple English", style = MaterialTheme.typography.titleSmall)
-                        Text("Short sentences and everyday words", style = MaterialTheme.typography.bodySmall)
+                        Text("Simple words", style = MaterialTheme.typography.titleSmall)
+                        Text("Normal everyday words and short sentences, no fancy or difficult words", style = MaterialTheme.typography.bodySmall)
                     }
                     Switch(checked = ui.simpleEnglish, onCheckedChange = vm::setSimpleEnglish)
                 }
@@ -740,8 +741,11 @@ fun SettingsScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onModels: 
 
             SettingsCard("Story language") {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LANGUAGES.forEach { l -> FilterChip(selected = ui.storyLanguage == l, onClick = { vm.setStoryLanguage(l) }, label = { Text(l) }) }
+                    STORY_LANGUAGES.forEach { l -> FilterChip(selected = ui.storyLanguage == l, onClick = { vm.setStoryLanguage(l) }, label = { Text(l) }) }
                 }
+                Text("“Same as I type” (recommended): type plain English and it answers in plain English; type Malayalam, " +
+                    "or Malayalam in English letters (Manglish), and it answers the same way.",
+                    style = MaterialTheme.typography.bodySmall)
                 Text("English works best. Other languages work with Gemma 3 4B and Qwen3 4B, with simpler writing.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
             }

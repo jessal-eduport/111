@@ -1,5 +1,11 @@
 # StoryLoom changelog
 
+## v2.2.1
+- **Answers the way you type**: new default language "Same as I type". Type plain English and it replies in plain English; type Malayalam, or Malayalam in English letters (Manglish), and it replies the same way.
+- **Simple words, always**: stronger rule against fancy or difficult words, with an example, and a hidden reminder on every message so it stays simple even in long stories.
+
+Update description: StoryLoom 2.2.1 replies in the same language and style you type, using simple everyday words.
+
 ## v2.2.0
 **Everything together: story tools, characters, languages, audio book, backup and app lock.**
 - **Scene tools** on every scene (⋯ button): Rewrite, Make longer, Make shorter, Change mood (funny, scary, sad, romantic, exciting, calm), Translate, and **Try another path from here**, which copies the story up to that scene so you can try a different direction without losing the original.

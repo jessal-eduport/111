@@ -69,8 +69,9 @@ class Prefs(context: Context) {
 
     /** Language the stories are written in. */
     var storyLanguage: String
-        get() = sp.getString("story_language", "English") ?: "English"
-        set(v) = sp.edit().putString("story_language", v).apply()
+        get() = sp.getString("story_language2", com.eduport.storyloom.safety.ContentFilter.AUTO_LANGUAGE)
+            ?: com.eduport.storyloom.safety.ContentFilter.AUTO_LANGUAGE
+        set(v) = sp.edit().putString("story_language2", v).apply()
 
     var fontScale: Float
         get() = sp.getFloat("font_scale", 1f)
