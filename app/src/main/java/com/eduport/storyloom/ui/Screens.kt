@@ -455,6 +455,7 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
                         IconButton(onClick = vm::dismissSuggestedChars) { Icon(Icons.Default.Close, "Dismiss") }
                     }
                 }
+                if (!story.isCharacter) ChatLengthChip(ui, vm, story.isChat)
                 if (!story.isChat && (!story.scene.isEmpty || ui.memoryBusyId == story.id)) {
                     Surface(onClick = { showMemory = true }, color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
@@ -917,7 +918,7 @@ enum class SettingsPage(val title: String, val icon: androidx.compose.ui.graphic
 private fun SettingsPage.subtitle(ui: UiState): String = when (this) {
     SettingsPage.MODELS -> (ui.models.firstOrNull { it.info.id == ui.activeModelId }?.info?.name ?: "-") +
         " • context ${ui.contextSize} • ${ui.threads} threads"
-    SettingsPage.WRITING -> "${ui.storyLength.label} scenes • ${ui.storyLanguage}" + if (ui.simpleEnglish) " • simple words" else ""
+    SettingsPage.WRITING -> "${lengthLabel(ui)} • ${ui.storyLanguage}" + if (ui.simpleEnglish) " • simple words" else ""
     SettingsPage.VOICE -> when (ui.voiceModelState) {
         ModelDownloader.State.Ready -> "Voice ready • hands-free and voice commands"
         is ModelDownloader.State.Downloading -> "Downloading voice model…"
@@ -1055,11 +1056,7 @@ private fun SettingsPageContent(page: SettingsPage, ui: UiState, vm: AppViewMode
                 SettingsPage.WRITING -> {
                     SettingsCard("Scenes") {
                         Text("Length of each scene")
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StoryLength.entries.forEach { l ->
-                                FilterChip(selected = ui.storyLength == l, onClick = { vm.setLength(l) }, label = { Text("${l.label} (~${l.words} words)") })
-                            }
-                        }
+                        LengthChoices(ui, vm)
                         SettingRow("Simple words", "Normal everyday words and short sentences, nothing fancy", ui.simpleEnglish, vm::setSimpleEnglish)
                         Text("Creativity: ${"%.1f".format(ui.creativity)}")
                         Slider(value = ui.creativity, onValueChange = vm::setCreativity, valueRange = 0.3f..1.3f)
@@ -1980,4 +1977,50 @@ private fun MemoryLine(label: String, value: String) {
         withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append("$label: ") }
         append(value)
     }, style = MaterialTheme.typography.bodySmall)
+}
+
+
+// ======================= Length of replies =======================
+
+fun lengthLabel(ui: UiState): String = when (ui.storyLength) {
+    StoryLength.AUTO -> "Match my idea"
+    StoryLength.CUSTOM -> "${ui.customWords} words"
+    else -> "${ui.storyLength.label} (~${ui.storyLength.words} words)"
+}
+
+/** All length options, plus a slider for your own number of words. */
+@Composable
+fun LengthChoices(ui: UiState, vm: AppViewModel) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        StoryLength.entries.forEach { l ->
+            FilterChip(selected = ui.storyLength == l, onClick = { vm.setLength(l) }, label = {
+                Text(when (l) { StoryLength.AUTO -> "Match my idea"; StoryLength.CUSTOM -> "My words"; else -> "${l.label} (~${l.words})" })
+            })
+        }
+    }
+    if (ui.storyLength == StoryLength.CUSTOM) {
+        var w by remember(ui.customWords) { mutableStateOf(ui.customWords.toFloat()) }
+        Text("About ${w.toInt()} words")
+        Slider(value = w, onValueChange = { w = (it / 50).toInt() * 50f }, onValueChangeFinished = { vm.setCustomWords(w.toInt()) },
+            valueRange = 100f..1500f)
+    }
+    Hint("Match my idea: a short idea gets a well-described short scene, a detailed idea is written in full. " +
+        "The AI adds detail, never new events you didn't ask for. You can also say \"short\", \"long\" or \"in 200 words\" in any message.")
+}
+
+/** Small length button above the typing box, so the length can be changed inside the chat. */
+@Composable
+fun ChatLengthChip(ui: UiState, vm: AppViewModel, chatMode: Boolean) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        AssistChip(onClick = { open = true },
+            label = { Text((if (chatMode) "Answers: " else "Scenes: ") + lengthLabel(ui), style = MaterialTheme.typography.labelMedium) },
+            leadingIcon = { Icon(Icons.Default.Straighten, null, Modifier.size(16.dp)) })
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(if (chatMode) "Length of answers" else "Length of scenes") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { LengthChoices(ui, vm) } },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } },
+    )
 }

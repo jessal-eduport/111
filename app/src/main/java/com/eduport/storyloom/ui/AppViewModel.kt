@@ -91,7 +91,8 @@ data class UiState(
     val pictureModelsReady: Boolean = false,
     val pictureDownload: PictureDownload = PictureDownload(),
     val adultFilterOn: Boolean = true,
-    val storyLength: StoryLength = StoryLength.MEDIUM,
+    val storyLength: StoryLength = StoryLength.AUTO,
+    val customWords: Int = 400,
     val creativity: Float = 0.9f,
     val autoIllustrate: Boolean = true,
     val picturesPerStory: Int = 2,
@@ -192,6 +193,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             },
             adultFilterOn = prefs.adultFilterOn,
             storyLength = prefs.storyLength,
+            customWords = prefs.customWords,
             creativity = prefs.creativity,
             memoryEvery = prefs.memoryEvery,
             autoIllustrate = prefs.autoIllustrate,
@@ -617,7 +619,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 phase = "AI is reading your idea"
                 val taught = taughtFor(prompt, story)
                 val favs = favourites()
-                val key = "${taught.hashCode()}|${favs.hashCode()}|${story.id}|$filterOn|${prefs.storyLength}|${prefs.creativity}|${prefs.simpleEnglish}|${prefs.activeModelId}|${story.summaryUpTo}|${story.bible.hashCode()}|${story.summary.hashCode()}|${story.stateText.hashCode()}"
+                val key = "${taught.hashCode()}|${favs.hashCode()}|${story.id}|$filterOn|${prefs.creativity}|${prefs.simpleEnglish}|${prefs.activeModelId}|${story.summaryUpTo}|${story.bible.hashCode()}|${story.summary.hashCode()}|${story.stateText.hashCode()}"
                 val recent = (if (story.summaryUpTo > 0) story.messages.drop(story.summaryUpTo) else story.messages)
                     .filter { !it.chapter }
                 var firstAt = 0L
@@ -632,7 +634,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         if (story.isChat) "" else story.bible, prefs.storyLanguage, favs, taught,
                         if (story.isChat) "" else story.stateText),
                     history = recent,
-                    userText = prompt + ContentFilter.styleReminder(prefs.storyLanguage, prefs.simpleEnglish),
+                    userText = prompt + ContentFilter.styleReminder(prefs.storyLanguage, prefs.simpleEnglish,
+                        if (story.isCharacter) "" else ContentFilter.lengthNote(wordsFor(prompt), story.isChat)),
                     temperature = prefs.creativity,
                 ).collect { partial ->
                     if (partial.startsWith(StoryEngine.THINKING_PREFIX)) {
@@ -939,6 +942,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAdultFilter(on: Boolean) { prefs.adultFilterOn = on; engine.resetConversation(); _ui.update { it.copy(adultFilterOn = on) } }
     fun setLength(l: StoryLength) { prefs.storyLength = l; _ui.update { it.copy(storyLength = l) } }
+    fun setCustomWords(n: Int) { prefs.customWords = n; _ui.update { it.copy(customWords = prefs.customWords) } }
+
+    /** Words for this reply: a length asked for in the message wins, else the chosen setting (0 = match my idea). */
+    fun wordsFor(prompt: String): Int {
+        val asked = ContentFilter.askedLength(prompt)
+        if (asked > 0) return asked
+        return when (prefs.storyLength) {
+            StoryLength.AUTO -> 0
+            StoryLength.CUSTOM -> prefs.customWords
+            else -> prefs.storyLength.words
+        }
+    }
     fun setCreativity(v: Float) {
         prefs.creativity = v
         if (!_ui.value.generating) ggufEngine.close()   // reloads with the new creativity on the next message

@@ -1,5 +1,13 @@
 # StoryLoom changelog
 
+## v3.6.0
+- **Stays on your idea**: the AI elaborates exactly what you wrote (the place, feelings, small actions, talk) and no longer adds new events, characters or twists you didn't ask for. "He is reading a book in a chair" becomes a full scene of him reading, nothing more.
+- **New length choice "Match my idea"** (now the default): a one-line idea gets a well-described short scene, a detailed idea is written in full.
+- **Set the length inside the chat**: tap the length button above the typing box. Choices: Match my idea, Short, Medium, Long, or My words (100–1500 words with a slider). Works for stories and normal chats.
+- **Say it in the message**: "short", "keep it long", "briefly", "in detail" or "in 200 words" changes the length for that one reply.
+
+Update description: StoryLoom 3.6.0 keeps scenes to your idea (no unwanted events), adds a length button in the chat with your own word count, and understands "short" or "long" in a message.
+
 ## v3.5.0
 - **Fix: pictures failed with "failed to connect to huggingface.co".** Drawing now uses the picture files already on your phone and works fully offline.
 - **Repair buttons**: Settings › Pictures has **Repair** (checks the 3 picture files and downloads only what is missing) and **Download again**. Every chat AI in AI models has **Repair** too (deletes the file and downloads it fresh), for when an AI crashes or gives errors.

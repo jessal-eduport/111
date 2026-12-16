@@ -3,7 +3,11 @@ package com.eduport.storyloom.data
 import android.content.Context
 
 enum class StoryLength(val label: String, val words: Int) {
-    SHORT("Short", 500), MEDIUM("Medium", 1000), LONG("Long", 1500)
+    /** Elaborate what the user gave, as long as their idea needs; never pad with new events. */
+    AUTO("Match my idea", 0),
+    SHORT("Short", 250), MEDIUM("Medium", 600), LONG("Long", 1200),
+    /** The user's own number of words. */
+    CUSTOM("My words", 0),
 }
 
 class Prefs(context: Context) {
@@ -23,9 +27,14 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putLong("download_id", v).apply()
 
     var storyLength: StoryLength
-        get() = runCatching { StoryLength.valueOf(sp.getString("length", "MEDIUM")!!) }
-            .getOrDefault(StoryLength.MEDIUM)
-        set(v) = sp.edit().putString("length", v.name).apply()
+        get() = runCatching { StoryLength.valueOf(sp.getString("length2", "AUTO")!!) }
+            .getOrDefault(StoryLength.AUTO)
+        set(v) = sp.edit().putString("length2", v.name).apply()
+
+    /** Words for "My words" length (100–1500). */
+    var customWords: Int
+        get() = sp.getInt("custom_words", 400)
+        set(v) = sp.edit().putInt("custom_words", v.coerceIn(100, 1500)).apply()
 
     var creativity: Float
         get() = sp.getFloat("creativity", 0.75f)

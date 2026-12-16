@@ -89,12 +89,45 @@ object ContentFilter {
     }
 
     /** Short reminder added to each message (not shown), so the style holds even late in long chats. */
-    fun styleReminder(language: String, simple: Boolean): String = buildString {
-        if (simple || language == AUTO_LANGUAGE) {
+    fun styleReminder(language: String, simple: Boolean, lengthNote: String = ""): String = buildString {
+        if (simple || language == AUTO_LANGUAGE || lengthNote.isNotBlank()) {
             append("\n\n(")
+            if (lengthNote.isNotBlank()) append(lengthNote).append(" ")
             if (language == AUTO_LANGUAGE) append("Reply in the same language and style as this message. ")
             if (simple) append("Simple everyday words, flowing naturally like a storyteller talking to a friend. No fancy words, and no choppy little sentences.")
             append(")")
+        }
+    }
+
+    /**
+     * How long this reply should be. [words] 0 = match the user's idea.
+     * Sent with every message, so a "short" or "long" in one message changes only that reply.
+     */
+    fun lengthNote(words: Int, chatMode: Boolean): String = when {
+        chatMode && words <= 0 -> "Answer at the length the question needs: a short question gets a short answer."
+        chatMode -> "Answer in about $words words."
+        words <= 0 -> "Length: elaborate this scenario fully, as long as it needs (a one-line scenario becomes a " +
+            "well-described scene of about 300–500 words; a detailed scenario covers every part in full). " +
+            "Only what the user asked for: no new events, characters or twists."
+        else -> "Length: about $words words. Reach it with more detail about what the user asked for " +
+            "(place, feelings, small actions, dialogue), never with new events, characters or twists."
+    }
+
+    /**
+     * Finds a length asked for inside the message itself: "short", "keep it long", "in 200 words", "briefly", "in detail".
+     * Returns words, 0 = no request found.
+     */
+    fun askedLength(text: String): Int {
+        val t = text.lowercase().trim()
+        Regex("""\b(\d{2,4})\s*words?\b""").find(t)?.let { return it.groupValues[1].toInt().coerceIn(50, 1500) }
+        val short = Regex("""^(very\s+)?(short|brief)\b|\b(very\s+)?(short|brief)[.!]?$|\b(keep it|make it|write it|in|very|a)\s+(short|brief)\b|""" +
+            """\b(short|brief)\s+(scene|story|answer|reply|one|version|chat|part)\b|\bbriefly\b|\bin short\b|\bshortly\b""")
+        val long = Regex("""^(very\s+)?long\b|\b(very\s+)?long[.!]?$|\b(keep it|make it|write it|very|a)\s+long\b|""" +
+            """\blong\s+(scene|story|answer|reply|one|version|chat|part)\b|\bin (full )?detail\b|\bdetailed\b|\belaborate(ly)?\b""")
+        return when {
+            short.containsMatchIn(t) -> if (t.contains("very short") || t.contains("very brief")) 120 else 250
+            long.containsMatchIn(t) -> if (t.contains("very long")) 1500 else 1200
+            else -> 0
         }
     }
 
@@ -115,11 +148,15 @@ object ContentFilter {
             Never write sexual or romantic content involving anyone under 18, under any circumstances.
         """.trimIndent() else """
             You are StoryLoom. We are writing one continuing story together. Each message from the user
-            is the next scenario of the same story. Expand only that scenario into one full, rich scene of
-            at least $words words: describe the place, what each character does, says, thinks and feels,
-            small details and the build-up, with plenty of dialogue. Never cut it short or summarise;
-            turn even a one-line scenario into a long scene. Keep the same characters, names, places and earlier
-            events. Do not end the story; stop at the end of the scene and wait for the next scenario.
+            is the next scenario of the same story. Turn that scenario into one scene and elaborate it well:
+            describe the place, what each character does, says, thinks and feels, and small natural details,
+            with dialogue where it fits. Follow the length note that comes with each scenario.
+            STAY ON THE USER'S SCENARIO: write only what the user said happens. If they write "he is reading
+            a book", the scene is him reading the book (the chair, the room, the book, his thoughts); do not add
+            new events, new characters, visitors, journeys, fights, secrets or twists the user did not ask for,
+            and do not jump ahead. To make it longer, add more detail to what the user gave, never new happenings.
+            If the user describes many things, write all of them in full. Stop when the user's scenario is done.
+            Keep the same characters, names, places and earlier events. Do not end the story; stop at the end of the scene and wait for the next scenario.
             For the very first scene only, start with a short title on the first line. If the user asks
             for a change (longer, scarier, rewrite), rewrite the last scene. Write only the story, no
             explanations.
