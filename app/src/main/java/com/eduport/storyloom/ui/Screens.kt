@@ -309,7 +309,10 @@ private fun DownloadBanner(ui: UiState) {
 private fun FilterBadge(on: Boolean) {
     AssistChip(
         onClick = {},
-        label = { Text(if (on) "18+ blocked" else "18+ allowed") },
+        label = { Text(if (on) "18+ blocked" else "TEST • 18+ block off") },
+        colors = if (on) AssistChipDefaults.assistChipColors() else AssistChipDefaults.assistChipColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer, labelColor = MaterialTheme.colorScheme.onErrorContainer,
+            leadingIconContentColor = MaterialTheme.colorScheme.onErrorContainer),
         leadingIcon = { Icon(if (on) Icons.Default.Shield else Icons.Default.RemoveModerator, null, Modifier.size(18.dp)) },
         modifier = Modifier.padding(end = 4.dp),
     )

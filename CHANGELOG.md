@@ -1,5 +1,10 @@
 # StoryLoom changelog
 
+## v3.7.1
+- Test flag: while the 18+ block is off, a red "TEST • 18+ block off" badge shows at the top of the app.
+
+Update description: StoryLoom 3.7.1 test build: 18+ block off with a red TEST badge (minors always protected); scenes start directly with your subject.
+
 ## v3.7.0
 - **Test build: the 18+ block is switched off** when you update. Stories can be dark, violent, crude or sexual between adults, written fully with no softening, skipping or added warnings. You can switch the block back on in Settings › Safety. Sexual content with anyone under 18 always stays blocked.
 - **Scenes start with your subject**: the first sentence is about the person and action you gave, never "the humid air hung thick and heavy" or shadows and afternoon light.
