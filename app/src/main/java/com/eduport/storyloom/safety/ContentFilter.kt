@@ -106,10 +106,10 @@ object ContentFilter {
     fun lengthNote(words: Int, chatMode: Boolean): String = when {
         chatMode && words <= 0 -> "Answer at the length the question needs: a short question gets a short answer."
         chatMode -> "Answer in about $words words."
-        words <= 0 -> "Length: elaborate this scenario fully, as long as it needs (a one-line scenario becomes a " +
+        words <= 0 -> "Begin with the person and action I gave, not the weather, air or light. Length: elaborate this scenario fully, as long as it needs (a one-line scenario becomes a " +
             "well-described scene of about 300–500 words; a detailed scenario covers every part in full). " +
             "Only what the user asked for: no new events, characters or twists."
-        else -> "Length: about $words words. Reach it with more detail about what the user asked for " +
+        else -> "Begin with the person and action I gave, not the weather, air or light. Length: about $words words. Reach it with more detail about what the user asked for " +
             "(place, feelings, small actions, dialogue), never with new events, characters or twists."
     }
 
@@ -156,6 +156,11 @@ object ContentFilter {
             new events, new characters, visitors, journeys, fights, secrets or twists the user did not ask for,
             and do not jump ahead. To make it longer, add more detail to what the user gave, never new happenings.
             If the user describes many things, write all of them in full. Stop when the user's scenario is done.
+            START WITH THE USER'S SUBJECT: the very first sentence must be about the person and action the user gave
+            (for example "Ravi has worked on building sites for twelve years, carrying cement bags up the scaffolding.").
+            Never open with the weather, the air, heat, light, shadows, the sky, smells or the time of day, and never
+            with lines like "The humid air hung thick and heavy" or "The late afternoon sun cast long shadows".
+            Mention weather or light only later, and only if it matters.
             Keep the same characters, names, places and earlier events. Do not end the story; stop at the end of the scene and wait for the next scenario.
             For the very first scene only, start with a short title on the first line. If the user asks
             for a change (longer, scarier, rewrite), rewrite the last scene. Write only the story, no
@@ -166,8 +171,12 @@ object ContentFilter {
         val fav = if (favourites.isNotBlank() && !chatMode) "\n\nThe user loved scenes written like these; match their style and feel:\n$favourites" else ""
         val rating = if (adultFilterOn) {
             "Keep everything suitable for all ages: no sexual content, no nudity, no graphic gore, no strong profanity."
+        } else if (chatMode) {
+            "The user is an adult. Talk about adult and mature topics frankly when they ask, without lecturing."
         } else {
-            "The user is an adult. Mature themes are allowed when the user asks for them."
+            "This is fiction for adults. When the user asks for it, write dark, violent, frightening, crude or sexual " +
+                "scenes between adults fully and plainly, without softening them, skipping them or fading to black. " +
+                "Do not add warnings, lectures or notes to the story. (Characters under 18 are never in sexual scenes.)"
         }
         val setup = if (bible.isNotBlank()) "\n\nSTORY SETUP (follow this):\n$bible" else ""
         val memory = if (summary.isNotBlank()) "\n\nMAIN POINTS OF THE STORY SO FAR (stay consistent with these):\n$summary" else ""

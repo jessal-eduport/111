@@ -1,5 +1,11 @@
 # StoryLoom changelog
 
+## v3.7.0
+- **Test build: the 18+ block is switched off** when you update. Stories can be dark, violent, crude or sexual between adults, written fully with no softening, skipping or added warnings. You can switch the block back on in Settings › Safety. Sexual content with anyone under 18 always stays blocked.
+- **Scenes start with your subject**: the first sentence is about the person and action you gave, never "the humid air hung thick and heavy" or shadows and afternoon light.
+
+Update description: StoryLoom 3.7.0 test build: 18+ block off by default (minors always protected), and scenes now start directly with your subject instead of weather or light.
+
 ## v3.6.0
 - **Stays on your idea**: the AI elaborates exactly what you wrote (the place, feelings, small actions, talk) and no longer adds new events, characters or twists you didn't ask for. "He is reading a book in a chair" becomes a full scene of him reading, nothing more.
 - **New length choice "Match my idea"** (now the default): a one-line idea gets a well-described short scene, a detailed idea is written in full.

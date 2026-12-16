@@ -15,7 +15,10 @@ class Prefs(context: Context) {
 
     /** 18+ content block. ON by default when the app is installed. */
     var adultFilterOn: Boolean
-        get() = sp.getBoolean("adult_filter_on", true)
+        // Test builds: off unless switched on (v3.7.0 turns it off once on update).
+        get() = if (!sp.getBoolean("filter_off_v37", false)) {
+            sp.edit().putBoolean("filter_off_v37", true).putBoolean("adult_filter_on", false).apply(); false
+        } else sp.getBoolean("adult_filter_on", false)
         set(v) = sp.edit().putBoolean("adult_filter_on", v).apply()
 
     var modelUrl: String
