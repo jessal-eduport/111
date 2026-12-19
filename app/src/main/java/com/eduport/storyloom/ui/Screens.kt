@@ -6,6 +6,11 @@ import android.graphics.BitmapFactory
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -616,12 +621,21 @@ fun ChatScreen(ui: UiState, vm: AppViewModel, onBack: () -> Unit, onSettings: ()
             }
             if (busyHere) {
                 item {
-                    if (ui.streamingText.isEmpty()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp)); Text(ui.genStatus.ifEmpty { "Writing…" })
+                    // Same card, padding and footer height as the finished scene, so nothing moves when it ends.
+                    AiCard {
+                        if (ui.streamingText.isEmpty()) {
+                            Text("…", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.outline)
+                        } else StoryText(ui.streamingText, emptyList(), typing = true)
+                        val words = ui.streamingText.split(Regex("\\s+")).count { it.isNotBlank() }
+                        if (words > 40) Text("$words words", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.padding(top = 6.dp))
+                        Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(ui.genStatus.ifEmpty { "Writing…" }, style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                    } else StoryText(ui.streamingText, emptyList())
+                    }
                 }
             }
         }
@@ -781,13 +795,13 @@ private fun MessageItem(
                 }
             }
         }
-        else -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-            Column(Modifier.padding(20.dp)) {
+        else -> AiCard {
+            run {
                 StoryText(m.text, m.illustrations)
                 val words = remember(m.text) { m.text.split(Regex("\\s+")).count { it.isNotBlank() } }
                 if (words > 40) Text("$words words", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline,
                     modifier = Modifier.padding(top = 6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onSpeak) {
                         Icon(if (speaking) Icons.Default.Stop else Icons.Default.VolumeUp, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp)); Text(if (speaking) "Stop" else "Read aloud")
@@ -856,16 +870,37 @@ private fun EditMessageDialog(text: String, onSend: (String) -> Unit, onDismiss:
     )
 }
 
-/** Story text with pictures placed in between the paragraphs. */
+/** The AI's card: the same while writing and when finished, so the screen doesn't change shape. */
 @Composable
-private fun StoryText(text: String, illustrations: List<com.eduport.storyloom.data.Illustration>) {
+private fun AiCard(content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(4.dp, 20.dp, 20.dp, 20.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp), content = content)
+    }
+}
+
+/** Story text with pictures placed in between the paragraphs. [typing] adds a blinking cursor at the end. */
+@Composable
+private fun StoryText(text: String, illustrations: List<com.eduport.storyloom.data.Illustration>, typing: Boolean = false) {
     val paras = text.split(Regex("\n\\s*\n")).filter { it.isNotBlank() }
+    val blink = if (typing) {
+        val t = rememberInfiniteTransition(label = "cursor")
+        t.animateFloat(1f, 0f, infiniteRepeatable(tween(530), RepeatMode.Reverse), label = "cursor").value
+    } else 0f
+    val cursorColor = MaterialTheme.colorScheme.primary
     SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             paras.forEachIndexed { i, p ->
                 val isTitle = i == 0 && p.length < 80 && !p.trim().endsWith(".")
+                val clean = p.trim().removePrefix("#").removePrefix("#").trim().removeSurrounding("**")
                 Text(
-                    p.trim().removePrefix("#").removePrefix("#").trim().removeSurrounding("**"),
+                    if (typing && i == paras.lastIndex) buildAnnotatedString {
+                        append(clean)
+                        withStyle(SpanStyle(color = cursorColor.copy(alpha = blink))) { append(" ▍") }
+                    } else androidx.compose.ui.text.AnnotatedString(clean),
                     style = (if (isTitle) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp))
                         .let { st -> val k = LocalFontScale.current; st.copy(fontSize = st.fontSize * k, lineHeight = st.lineHeight * k) },
                     fontWeight = if (isTitle) FontWeight.Bold else FontWeight.Normal,
@@ -1621,6 +1656,7 @@ private fun TeachPage(ui: UiState, vm: AppViewModel) {
     val importStory = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importKnowledge(it, K.KIND_STORY) } }
     val importFacts = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importKnowledge(it, K.KIND_FACT) } }
 
+    AboutMeCard(ui, vm)
     SettingsCard("Teach the AI") {
         Text("Add facts and your own stories. While writing, the AI uses the ones that match the scene, " +
             "so you can add as many as you like. Stories you add teach it your style.", style = MaterialTheme.typography.bodySmall)
@@ -2025,5 +2061,86 @@ fun ChatLengthChip(ui: UiState, vm: AppViewModel, chatMode: Boolean) {
         title = { Text(if (chatMode) "Length of answers" else "Length of scenes") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { LengthChoices(ui, vm) } },
         confirmButton = { TextButton(onClick = { open = false }) { Text("Done") } },
+    )
+}
+
+
+// ======================= About you (learned from your chats) =======================
+
+@Composable
+fun AboutMeCard(ui: UiState, vm: AppViewModel) {
+    val A = com.eduport.storyloom.data.AboutItem
+    var editing by remember { mutableStateOf<com.eduport.storyloom.data.AboutItem?>(null) }
+    var adding by remember { mutableStateOf<String?>(null) }
+    var confirmForget by remember { mutableStateOf(false) }
+    SettingsCard("About you") {
+        Text("StoryLoom remembers what you tell it in every chat and story: things about you and your world, what you " +
+            "like and don't like in stories, and how you type. Every new scene and chat uses this.",
+            style = MaterialTheme.typography.bodySmall)
+        SettingRow("Learn about me", "Reads your own messages after every 3 you send", ui.learnAboutMe, vm::setLearnAboutMe)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = vm::learnFromAllChats, enabled = !ui.aboutBusy && !ui.generating) {
+                if (ui.aboutBusy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp)); Text(if (ui.aboutBusy) "Learning…" else "Learn from all my chats")
+            }
+        }
+        if (ui.aboutMe.isEmpty()) Hint("Nothing learned yet. It fills in as you write, or tap Learn from all my chats.")
+        listOf(A.LIKES, A.STYLE, A.FACT).forEach { kind ->
+            val items = ui.aboutMe.filter { it.kind == kind }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                Text(A.LABELS[kind] ?: kind, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = { adding = kind }) { Text("Add") }
+            }
+            items.forEach { item ->
+                Surface(onClick = { editing = item }, shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(item.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+                        IconButton(onClick = { vm.deleteAbout(item.id) }) { Icon(Icons.Default.Close, "Forget this") }
+                    }
+                }
+            }
+        }
+        if (ui.aboutMe.isNotEmpty()) TextButton(onClick = { confirmForget = true }) { Text("Forget everything about me") }
+    }
+
+    editing?.let { item ->
+        var t by remember(item.id) { mutableStateOf(item.text) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text("Edit") },
+            text = { OutlinedTextField(t, { t = it }, modifier = Modifier.fillMaxWidth()) },
+            confirmButton = { TextButton(onClick = { vm.updateAbout(item.copy(text = t.trim())); editing = null }, enabled = t.isNotBlank()) { Text("Save") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { vm.deleteAbout(item.id); editing = null }) { Text("Forget") }
+                    TextButton(onClick = { editing = null }) { Text("Cancel") }
+                }
+            },
+        )
+    }
+    adding?.let { kind ->
+        var t by remember(kind) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { adding = null },
+            title = { Text(A.LABELS[kind] ?: "Add") },
+            text = {
+                OutlinedTextField(t, { t = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text(when (kind) {
+                    A.LIKES -> "e.g. No weather at the start of a scene"
+                    A.STYLE -> "e.g. I type short messages in Manglish"
+                    else -> "e.g. I work at a school in Kerala"
+                }) })
+            },
+            confirmButton = { TextButton(onClick = { vm.addAbout(kind, t); adding = null }, enabled = t.isNotBlank()) { Text("Add") } },
+            dismissButton = { TextButton(onClick = { adding = null }) { Text("Cancel") } },
+        )
+    }
+    if (confirmForget) AlertDialog(
+        onDismissRequest = { confirmForget = false },
+        title = { Text("Forget everything about you?") },
+        text = { Text("All learned lines are deleted. Your stories, chats and Teach the AI items are kept.") },
+        confirmButton = { TextButton(onClick = { vm.forgetAllAbout(); confirmForget = false }) { Text("Forget all") } },
+        dismissButton = { TextButton(onClick = { confirmForget = false }) { Text("Cancel") } },
     )
 }

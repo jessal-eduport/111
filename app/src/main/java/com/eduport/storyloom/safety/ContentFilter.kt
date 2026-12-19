@@ -142,6 +142,7 @@ object ContentFilter {
         favourites: String = "",
         taught: String = "",
         state: String = "",
+        aboutUser: String = "",
     ): String {
         val base = if (chatMode) """
             You are StoryLoom, a friendly offline assistant. Answer clearly and helpfully.
@@ -186,12 +187,14 @@ object ContentFilter {
             "if a character was busy with something (reading a book, cooking…), they stay busy with it and go back to it after talking; " +
             "a job left halfway (planting a tree, mending a net…) is finished later with exactly the same details (same tree, same place, same progress); " +
             "remember the time of day and the weather):\n$state" else ""
-        return "$base$style\n$rating$setup$teach$memory$now$fav"
+        val about = if (aboutUser.isNotBlank()) "\n\nABOUT THE USER (learned from earlier chats; follow their likes and " +
+            "dislikes, write in a way that suits how they type, and use what they told you when it fits — never list these back):\n$aboutUser" else ""
+        return "$base$style\n$rating$about$setup$teach$memory$now$fav"
     }
 
     /** Talking to one character from a story. */
     fun characterInstruction(adultFilterOn: Boolean, name: String, nature: String, details: String,
-                             storyFacts: String, language: String): String {
+                             storyFacts: String, language: String, aboutUser: String = ""): String {
         val rating = if (adultFilterOn) "Keep everything suitable for all ages." else "The user is an adult."
         return """
             You are $name, a character from the user's story. Stay in character at all times and speak in the
@@ -201,6 +204,6 @@ object ContentFilter {
             ${storyFacts.ifBlank { "(the story is just beginning)" }}
             ${languageRule(language).trim()}${SIMPLE_RULE}
             Never write sexual or romantic content involving anyone under 18. $rating
-        """.trimIndent()
+        """.trimIndent() + (if (aboutUser.isNotBlank()) "\n\nAbout the person you are talking to (from earlier chats):\n$aboutUser" else "")
     }
 }

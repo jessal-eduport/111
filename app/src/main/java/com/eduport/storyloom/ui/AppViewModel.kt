@@ -21,6 +21,8 @@ import com.eduport.storyloom.ai.PhoneReport
 import com.eduport.storyloom.ai.UpdateInfo
 import com.eduport.storyloom.ai.Updater
 import com.eduport.storyloom.ai.VoiceInput
+import com.eduport.storyloom.data.AboutItem
+import com.eduport.storyloom.data.AboutMeStore
 import com.eduport.storyloom.data.CharState
 import com.eduport.storyloom.data.ChatMessage
 import com.eduport.storyloom.data.Illustration
@@ -132,6 +134,10 @@ data class UiState(
     val crashNotice: String? = null,          // shown once after the AI crashed the app
     val lastCrash: String = "",
     val knowledge: List<KnowledgeItem> = emptyList(),
+    /** "About you": learned from what the user typed in all chats. */
+    val aboutMe: List<AboutItem> = emptyList(),
+    val learnAboutMe: Boolean = true,
+    val aboutBusy: Boolean = false,
     val pictureStyle: String = "Auto",
     val netUse: List<String> = emptyList(),   // what the internet is being used for right now
     val voices: List<Pair<String, String>> = emptyList(),   // reading voices: name to label
@@ -160,6 +166,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val voice = VoiceInput()
     private val updater = Updater(app)
     private val knowledgeStore = KnowledgeStore(app)
+    private val aboutStore = AboutMeStore(app)
     private var voiceJob: Job? = null
     private var emptyListens = 0
 
@@ -237,7 +244,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { com.eduport.storyloom.ai.NetUse.active.collect { n -> _ui.update { it.copy(netUse = n) } } }
         // Did the app die while the AI was running last time? Switch to safer settings.
         CrashGuard.checkOnStart(getApplication())?.let { what -> recoverFromCrash(what) }
-        _ui.update { it.copy(lastCrash = CrashGuard.lastReport(getApplication()), knowledge = knowledgeStore.load()) }
+        _ui.update { it.copy(lastCrash = CrashGuard.lastReport(getApplication()), knowledge = knowledgeStore.load(),
+            aboutMe = aboutStore.load(), learnAboutMe = prefs.learnAboutMe) }
         // Check what this phone can handle; show the suggestion once after installing.
         viewModelScope.launch {
             val r = withContext(Dispatchers.IO) { runCatching { PhoneCheck.run(getApplication()) }.getOrNull() }
@@ -615,11 +623,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 phase = "Loading the AI (first time ~30–60 s)"
                 memoryJob?.let { j -> if (j.isActive) { phase = "Finishing the story memory"; j.join() } }
+                aboutJob?.let { j -> if (j.isActive) { phase = "Finishing learning about you"; j.join() } }
                 ensureEngine()
                 phase = "AI is reading your idea"
                 val taught = taughtFor(prompt, story)
                 val favs = favourites()
-                val key = "${taught.hashCode()}|${favs.hashCode()}|${story.id}|$filterOn|${prefs.creativity}|${prefs.simpleEnglish}|${prefs.activeModelId}|${story.summaryUpTo}|${story.bible.hashCode()}|${story.summary.hashCode()}|${story.stateText.hashCode()}"
+                val about = if (prefs.learnAboutMe) AboutMeStore.promptText(_ui.value.aboutMe) else ""
+                val key = "${about.hashCode()}|${taught.hashCode()}|${favs.hashCode()}|${story.id}|$filterOn|${prefs.creativity}|${prefs.simpleEnglish}|${prefs.activeModelId}|${story.summaryUpTo}|${story.bible.hashCode()}|${story.summary.hashCode()}|${story.stateText.hashCode()}"
                 val recent = (if (story.summaryUpTo > 0) story.messages.drop(story.summaryUpTo) else story.messages)
                     .filter { !it.chapter }
                 var firstAt = 0L
@@ -628,11 +638,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     systemInstruction = if (story.isCharacter) {
                         val c = story.characters.firstOrNull() ?: StoryCharacter("the character")
                         ContentFilter.characterInstruction(filterOn, c.name, c.nature, c.details,
-                            listOf(story.mainIdea, story.summary, taught).filter { it.isNotBlank() }.joinToString("\n"), prefs.storyLanguage)
+                            listOf(story.mainIdea, story.summary, taught).filter { it.isNotBlank() }.joinToString("\n"), prefs.storyLanguage, about)
                     } else ContentFilter.systemInstruction(
                         filterOn, prefs.storyLength.words, story.isChat, prefs.simpleEnglish, story.summary,
                         if (story.isChat) "" else story.bible, prefs.storyLanguage, favs, taught,
-                        if (story.isChat) "" else story.stateText),
+                        if (story.isChat) "" else story.stateText, about),
                     history = recent,
                     userText = prompt + ContentFilter.styleReminder(prefs.storyLanguage, prefs.simpleEnglish,
                         if (story.isCharacter) "" else ContentFilter.lengthNote(wordsFor(prompt), story.isChat)),
@@ -696,9 +706,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (false) {  // automatic pictures removed: pictures only when the user asks
                     illustrate(story.id, current.messages.size) // index of the new AI message
-                } else if (!storyMsg.blocked && !story.isChat) {
-                    updateMemory(story.id)
-                    updateSummary(story.id)
+                } else if (!storyMsg.blocked) {
+                    if (!story.isChat) {
+                        updateMemory(story.id)
+                        updateSummary(story.id)
+                    }
+                    learnAboutMe(story.id)
                 }
             }
         }
@@ -1231,6 +1244,89 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var memoryJob: Job? = null
 
+    // ---------- About you: learned from what the user types, used in every chat ----------
+
+    private var aboutJob: Job? = null
+
+    /**
+     * Every 3 of the user's own messages in a chat, the AI reads them and picks out lasting things:
+     * facts/events they told, what they like or dislike in stories, and how they write.
+     */
+    fun learnAboutMe(storyId: String, force: Boolean = false) {
+        if (!prefs.learnAboutMe && !force) return
+        val story = _ui.value.stories.firstOrNull { it.id == storyId } ?: return
+        val from = aboutStore.readUpTo(storyId).coerceAtMost(story.messages.size)
+        val mine = story.messages.drop(from).filter { it.fromUser && !it.chapter && it.text.isNotBlank() }
+        if (mine.isEmpty() || (!force && mine.size < 3)) { if (force) toast("Nothing new to learn yet"); return }
+        if (aboutJob?.isActive == true) return
+        val upTo = story.messages.size
+        aboutJob = viewModelScope.launch {
+            memoryJob?.join()
+            _ui.update { it.copy(aboutBusy = true) }
+            try {
+                val known = _ui.value.aboutMe
+                val prompt = "Read the USER MESSAGES below (what one person typed into a story app). Write down NEW lasting " +
+                    "things about this person that will help write for them later. Three kinds, one per line:\n" +
+                    "FACT: something they told about their life, work, people, places or events (for example: FACT: works at a school in Kerala)\n" +
+                    "LIKES: what they want or don't want in stories (for example: LIKES: no flowery words; wants scenes to stay on the idea)\n" +
+                    "STYLE: how they write (for example: STYLE: writes short messages in Manglish)\n" +
+                    "Only things the person clearly said or clearly shows. Not story events about made-up characters. " +
+                    "Short lines in simple words, at most 6 lines. Skip anything already in KNOWN. If nothing new, write NONE.\n\n" +
+                    (if (known.isNotEmpty()) "KNOWN:\n" + known.takeLast(40).joinToString("\n") { "${it.kind.uppercase()}: ${it.text}" } + "\n\n" else "") +
+                    "USER MESSAGES:\n" + mine.takeLast(12).joinToString("\n") { "- " + it.text.take(600) }
+                ensureEngine()
+                val out = guarded { engine.oneShot(prompt) }
+                val list = known.toMutableList()
+                var added = 0
+                out.lines().forEach { raw ->
+                    val line = raw.trim().trimStart('-', '*', '•', ' ').replace("**", "")
+                    val kind = when {
+                        line.startsWith("FACT:", true) -> AboutItem.FACT
+                        line.startsWith("LIKES:", true) || line.startsWith("LIKE:", true) -> AboutItem.LIKES
+                        line.startsWith("STYLE:", true) -> AboutItem.STYLE
+                        else -> null
+                    } ?: return@forEach
+                    val text = line.substringAfter(":").trim().take(200)
+                    if (text.length < 4 || text.equals("none", true) || AboutMeStore.isDuplicate(text, list)) return@forEach
+                    list += AboutItem(java.util.UUID.randomUUID().toString(), kind, text)
+                    added++
+                }
+                val trimmed = list.takeLast(AboutMeStore.MAX_ITEMS)
+                if (added > 0) { aboutStore.save(trimmed); _ui.update { it.copy(aboutMe = trimmed) } }
+                aboutStore.setReadUpTo(storyId, upTo)
+                if (force) toast(if (added > 0) "Learned $added new things about you" else "Nothing new to learn")
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                if (force) toast("Couldn't learn: ${t.message}")
+            } finally {
+                _ui.update { it.copy(aboutBusy = false) }
+            }
+        }
+    }
+
+    fun setLearnAboutMe(on: Boolean) { prefs.learnAboutMe = on; _ui.update { it.copy(learnAboutMe = on) } }
+
+    private fun saveAbout(items: List<AboutItem>) { aboutStore.save(items); _ui.update { it.copy(aboutMe = items) } }
+    fun addAbout(kind: String, text: String) {
+        if (text.isBlank()) return
+        saveAbout(_ui.value.aboutMe + AboutItem(java.util.UUID.randomUUID().toString(), kind, text.trim()))
+    }
+    fun updateAbout(item: AboutItem) = saveAbout(_ui.value.aboutMe.map { if (it.id == item.id) item else it })
+    fun deleteAbout(id: String) = saveAbout(_ui.value.aboutMe.filterNot { it.id == id })
+    fun forgetAllAbout() = saveAbout(emptyList())
+
+    /** Read every chat now (not only the newest messages). */
+    fun learnFromAllChats() {
+        viewModelScope.launch {
+            for (s in _ui.value.stories) {
+                learnAboutMe(s.id, force = false)
+                aboutJob?.join()
+            }
+            toast("Finished reading your chats")
+        }
+    }
+
     /** Looks + clothes of each character, so pictures show them the same every time. */
     fun lookNotes(story: Story): String {
         val lines = story.charStates.filter { it.looks.isNotBlank() || it.wearing.isNotBlank() }
@@ -1627,6 +1723,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val files = getApplication<Application>().filesDir
                     getApplication<Application>().contentResolver.openOutputStream(uri)?.use { os ->
                         java.util.zip.ZipOutputStream(os).use { zip ->
+                            java.io.File(files, "about_me.json").takeIf { it.exists() }?.let { k ->
+                                zip.putNextEntry(java.util.zip.ZipEntry("about_me.json"))
+                                k.inputStream().use { it.copyTo(zip) }
+                                zip.closeEntry()
+                            }
                             java.io.File(files, "knowledge.json").takeIf { it.exists() }?.let { k ->
                                 zip.putNextEntry(java.util.zip.ZipEntry("knowledge.json"))
                                 k.inputStream().use { it.copyTo(zip) }
@@ -1663,7 +1764,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 val out = java.io.File(files, e.name).canonicalFile
                                 // Only stories/ and images/, never outside the app folder.
                                 val okRoots = listOf(java.io.File(files, "stories").canonicalPath + "/", java.io.File(files, "images").canonicalPath + "/")
-                                val isKnowledge = e.name == "knowledge.json" && out.path == java.io.File(files, "knowledge.json").canonicalPath
+                                val isKnowledge = (e.name == "knowledge.json" && out.path == java.io.File(files, "knowledge.json").canonicalPath) ||
+                                    (e.name == "about_me.json" && out.path == java.io.File(files, "about_me.json").canonicalPath)
                                 if (!e.isDirectory && (okRoots.any { out.path.startsWith(it) } || isKnowledge)) {
                                     out.parentFile?.mkdirs()
                                     out.outputStream().use { zip.copyTo(it) }
@@ -1675,7 +1777,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     count
                 }
                 refresh()
-                _ui.update { it.copy(knowledge = knowledgeStore.load()) }
+                _ui.update { it.copy(knowledge = knowledgeStore.load(), aboutMe = aboutStore.load()) }
                 toast("Restored $n stories")
             } catch (t: Throwable) {
                 toast("Restore failed: ${t.message}")

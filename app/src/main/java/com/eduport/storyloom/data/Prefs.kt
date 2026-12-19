@@ -49,6 +49,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("auto_illustrate", v).apply()
 
     /** Story memory update: every N scenes (1 or 2), or 0 = only when I tap "Update now". */
+    /** Learn lasting things about the user from what they type ("About you"). */
+    var learnAboutMe: Boolean
+        get() = sp.getBoolean("learn_about_me", true)
+        set(v) = sp.edit().putBoolean("learn_about_me", v).apply()
+
     var memoryEvery: Int
         get() = sp.getInt("memory_every", 1)
         set(v) = sp.edit().putInt("memory_every", v.coerceIn(0, 2)).apply()

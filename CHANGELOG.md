@@ -1,5 +1,12 @@
 # StoryLoom changelog
 
+## v3.8.0
+- **About you**: StoryLoom now remembers what you tell it across all your chats and stories: things about you, your work and your world; what you like and don't like in stories; and how you type. Every new scene and chat follows it. See and edit everything in Settings › Teach the AI › About you (Add, edit, forget a line, Forget everything, Learn from all my chats). It learns after every 3 messages you send, and it is included in backups.
+- **Writing keeps its shape**: while the AI is typing, the scene is already in its final card with the same spacing, a live word count and a blinking cursor, so nothing jumps or changes layout when it finishes.
+- Nicer story cards.
+
+Update description: StoryLoom 3.8.0 remembers you across all chats (facts, likes, typing style), and the scene keeps the same layout while the AI is typing.
+
 ## v3.7.1
 - Test flag: while the 18+ block is off, a red "TEST • 18+ block off" badge shows at the top of the app.
 
